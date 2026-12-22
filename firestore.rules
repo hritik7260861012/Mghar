@@ -1,0 +1,260 @@
+rules_version = '2';
+
+// MGARH Firestore security rules (Phase 2).
+//
+// Principles:
+//  * Deny by default. Every client-writable collection is listed explicitly.
+//  * The role in `users/{uid}` never grants administrator rights. Admin access
+//    requires the trusted `admin` custom claim, which only a backend process
+//    can set (see functions/src/index.ts).
+//  * Properties, verifications, audit logs, rate-limit counters and broadcast
+//    notifications are written by trusted Cloud Functions only. The client
+//    remains read-only for those collections.
+//  * Account status is re-checked on user-generated writes so a suspended
+//    account cannot keep writing with an old ID token.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    function userDocPath(userId) {
+      return /databases/$(database)/documents/users/$(userId);
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && exists(userDocPath(uid()))
+        && get(userDocPath(uid())).data.accountStatus == 'active';
+    }
+
+    function changedOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(fields);
+    }
+
+    // ---------------------------------------------------------------------
+    // Private account document: users/{uid}
+    // ---------------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if isAdmin() || (isSignedIn() && uid() == userId);
+
+      // Self-service registration. Role is limited to renter/owner and all
+      // trusted flags start false; an admin can never be created from a client.
+      allow create: if isSignedIn()
+        && uid() == userId
+        && request.resource.data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'phone', 'role', 'preferredLanguage',
+          'profileImageUrl', 'accountStatus', 'emailVerified', 'phoneVerified',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.role in ['renter', 'owner']
+        && request.resource.data.accountStatus == 'active'
+        && request.resource.data.emailVerified == false
+        && request.resource.data.phoneVerified == false
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.fullName.size() <= 80
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 254
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      // Profile edits may never touch role, email, status or verification
+      // flags. Phone display data may be updated but phoneVerified cannot be.
+      allow update: if isSignedIn()
+        && uid() == userId
+        && changedOnly([
+          'fullName', 'preferredLanguage', 'profileImageUrl', 'phone',
+          'updatedAt'
+        ])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.fullName.size() <= 80;
+
+      allow delete: if false;
+
+      // -------------------------------------------------------------------
+      // Per-user data. The path itself enforces isolation.
+      // -------------------------------------------------------------------
+      match /favorites/{propertyId} {
+        allow read: if isSignedIn() && uid() == userId;
+        allow create, update: if isSignedIn()
+          && uid() == userId
+          && isActiveUser()
+          && request.resource.data.keys().hasOnly([
+            'propertyId', 'propertyTitle', 'city', 'coverImageUrl',
+            'monthlyRent', 'createdAt'
+          ])
+          && request.resource.data.propertyId == propertyId
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isSignedIn() && uid() == userId && isActiveUser();
+      }
+
+      match /notifications/{notificationId} {
+        // Notifications are created by trusted backend code only.
+        allow read: if isAdmin() || (isSignedIn() && uid() == userId);
+        allow update: if isSignedIn()
+          && uid() == userId
+          && changedOnly(['isRead', 'readAt'])
+          && request.resource.data.isRead == true
+          && request.resource.data.readAt == request.time;
+        allow create, delete: if false;
+      }
+
+      match /devices/{deviceId} {
+        // Device docs store the sanitized document id plus the raw FCM token
+        // so trusted Cloud Functions can deliver push notifications. The token
+        // is never readable by other users because reads stay owner-scoped.
+        function isValidDevice() {
+          return request.resource.data.keys().hasOnly([
+              'platform', 'token', 'createdAt', 'updatedAt'
+            ])
+            && request.resource.data.platform in ['android', 'ios', 'web', 'other']
+            && request.resource.data.token is string
+            && request.resource.data.token.size() >= 20
+            && request.resource.data.token.size() <= 4096;
+        }
+        allow read, delete: if isSignedIn() && uid() == userId;
+        allow create: if isSignedIn()
+          && uid() == userId
+          && isActiveUser()
+          && isValidDevice()
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isSignedIn()
+          && uid() == userId
+          && isActiveUser()
+          && isValidDevice()
+          && request.resource.data.updatedAt == request.time;
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // Public profile: intentionally readable by anyone, never contains email
+    // or phone. Role/verification fields are server-managed.
+    // ---------------------------------------------------------------------
+    match /public_profiles/{userId} {
+      allow read: if true;
+
+      allow create: if isSignedIn()
+        && uid() == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.role in ['renter', 'owner']
+        && request.resource.data.isOwnerVerified == false
+        && request.resource.data.keys().hasOnly([
+          'uid', 'displayName', 'role', 'city', 'profileImageUrl',
+          'isOwnerVerified', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && uid() == userId
+        && changedOnly([
+          'displayName', 'city', 'profileImageUrl', 'updatedAt'
+        ])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------------------------------------------------------------------
+    // Properties: public discovery reads approved listings only. Owners can
+    // read their own drafts; admins can read everything. All writes belong to
+    // trusted Phase 2 backend workflows.
+    // ---------------------------------------------------------------------
+    match /properties/{propertyId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.ownerId == uid())
+        || resource.data.status == 'approved';
+      allow create, update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Owner verification records: private to the owner and admins. Submission
+    // and review are backend workflows; documents live in Storage.
+    // ---------------------------------------------------------------------
+    match /owner_verifications/{userId} {
+      allow read: if isAdmin() || (isSignedIn() && uid() == userId);
+      allow create, update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Property reports: signed-in users may file a report for themselves.
+    // ---------------------------------------------------------------------
+    match /property_reports/{reportId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.reporterUid == uid());
+      allow create: if isSignedIn()
+        && isActiveUser()
+        && request.resource.data.reporterUid == uid()
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 3
+        && request.resource.data.reason.size() <= 120;
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------------------------------------------------------------------
+    // Support requests: users file their own, support staff read via the
+    // admin claim.
+    // ---------------------------------------------------------------------
+    match /support_requests/{requestId} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn()
+        && isActiveUser()
+        && request.resource.data.keys().hasOnly([
+          'uid', 'subject', 'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == uid()
+        && request.resource.data.status == 'open'
+        && request.resource.data.subject is string
+        && request.resource.data.subject.size() >= 4
+        && request.resource.data.subject.size() <= 120
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 10
+        && request.resource.data.message.size() <= 2000
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------------------------------------------------------------------
+    // Audit logs and settings: read-only to admins, written by backend code.
+    // ---------------------------------------------------------------------
+    match /admin_audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /admin_settings/{settingId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Fixed-window rate-limit counters owned by Cloud Functions. Clients can
+    // neither read nor reset them.
+    match /rate_limits/{limitId} {
+      allow read, write: if false;
+    }
+
+    // Booking requests are reserved for Phase 3. Deny until the workflow and
+    // its rules are implemented together.
+    match /booking_requests/{requestId} {
+      allow read, write: if false;
+    }
+  }
+}
