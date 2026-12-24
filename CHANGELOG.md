@@ -4,6 +4,32 @@ All notable changes to MGARH are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses semantic versioning.
 
+## [Unreleased] – Supabase free-tier migration
+
+### Changed
+
+- Replaced Firebase (Auth, Cloud Firestore, Cloud Storage, Cloud Functions,
+  FCM, App Check) with **Supabase** on the free tier: `supabase_flutter`,
+  email/password auth, Postgres + Row Level Security, Storage buckets and
+  Realtime in-app notifications.
+- Added `supabase/migrations/0001_init.sql` with all tables, column-protection
+  triggers, RLS policies, Storage bucket policies and `SECURITY DEFINER` RPCs
+  (`create_my_profile`, `save_property`, `delete_property`,
+  `moderate_property`, `submit_owner_verification`,
+  `review_owner_verification`, `delete_my_account`, `broadcast_notification`).
+- Datasources and repositories migrated to `Supabase*` implementations with
+  snake_case ↔ camelCase mappers; models and `Unavailable*` fallbacks preserved.
+- Configuration switched to `MGARH_SUPABASE_URL` / `MGARH_SUPABASE_ANON_KEY`
+  `--dart-define`s; bootstrap validates credentials and fails closed with a
+  localized setup banner.
+- Error mapper now translates Supabase Auth/PostgREST/Storage errors
+  (including custom `MG4xx` SQLSTATEs).
+- Phone OTP and remote push are disabled gracefully on the free tier (no SMS
+  provider / push server); notifications are in-app via Realtime.
+- Docs and tests updated (`docs/SUPABASE_SETUP.md`, schema, security,
+  architecture, `supabase_bootstrap_test.dart`, `error_mapper_test.dart`).
+- Removed Firebase configuration, rules, functions and platform files.
+
 ## [1.1.0] – 2026-12-22
 
 ### Added

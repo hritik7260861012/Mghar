@@ -5,7 +5,7 @@ import '../datasources/verification_data_source.dart';
 import '../models/verification_models.dart';
 
 /// Owner verification workflow: owners read/submit their own record; trusted
-/// backend functions persist submissions and reviews.
+/// SECURITY DEFINER RPCs persist submissions and reviews.
 abstract interface class VerificationRepository {
   Future<OwnerVerification?> getForOwner(String uid);
   Future<void> submit({required List<String> documentPaths});
@@ -16,8 +16,8 @@ abstract interface class VerificationRepository {
   });
 }
 
-class FirebaseVerificationRepository implements VerificationRepository {
-  FirebaseVerificationRepository(this._dataSource, this._callables);
+class SupabaseVerificationRepository implements VerificationRepository {
+  SupabaseVerificationRepository(this._dataSource, this._callables);
 
   final VerificationDataSource _dataSource;
   final CallableDataSource _callables;

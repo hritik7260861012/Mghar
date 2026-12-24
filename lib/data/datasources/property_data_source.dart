@@ -1,11 +1,12 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../core/constants/firestore_paths.dart';
+import '../../core/constants/db_tables.dart';
 import '../models/favorite_record.dart';
 import '../models/property.dart';
+import 'supabase_mappers.dart';
 
-/// Firestore access for public property discovery and per-user favorites.
-/// All queries are constrained to approved listings for public pages.
+/// Supabase/Postgres access for public property discovery and per-user
+/// favorites. All queries are constrained to approved listings for public pages.
 abstract interface class PropertyDataSource {
   Future<List<Map<String, dynamic>>> fetchApproved({
     int limit = 12,
@@ -30,45 +31,36 @@ abstract interface class PropertyDataSource {
   });
 }
 
-class FirebasePropertyDataSource implements PropertyDataSource {
-  FirebasePropertyDataSource(this._firestore);
+class SupabasePropertyDataSource implements PropertyDataSource {
+  SupabasePropertyDataSource(this._client);
 
-  final FirebaseFirestore _firestore;
-
-  CollectionReference<Map<String, dynamic>> get _properties =>
-      _firestore.collection(FirestorePaths.properties);
+  final SupabaseClient _client;
 
   @override
   Future<List<Map<String, dynamic>>> fetchApproved({
     int limit = 12,
     PropertySearchCriteria criteria = const PropertySearchCriteria(),
   }) async {
-    Query<Map<String, dynamic>> query = _properties.where(
-      'status',
-      isEqualTo: PropertyStatus.approved.value,
-    );
+    var query = _client
+        .from(DbTables.properties)
+        .select()
+        .eq('status', PropertyStatus.approved.value);
 
     final city = criteria.city?.trim();
     if (city != null && city.isNotEmpty) {
-      query = query.where('city', isEqualTo: city);
+      query = query.eq('city', city);
     }
     if (criteria.category != null) {
-      query = query.where('category', isEqualTo: criteria.category!.value);
+      query = query.eq('category', criteria.category!.value);
     }
-    if (criteria.maxMonthlyRent != null) {
-      query = query.where(
-        'monthlyRent',
-        isLessThanOrEqualTo: criteria.maxMonthlyRent,
-      );
-      query = query.orderBy('monthlyRent', descending: false);
-    } else {
-      query = query.orderBy('createdAt', descending: true);
-    }
-
-    final snapshot = await query.limit(limit).get();
-    final results = snapshot.docs
-        .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
-        .toList(growable: false);
+    final maxRent = criteria.maxMonthlyRent;
+    final rows = maxRent != null
+        ? await query
+              .lte('monthly_rent', maxRent)
+              .order('monthly_rent', ascending: true)
+              .limit(limit)
+        : await query.order('created_at', ascending: false).limit(limit);
+    final results = rowsToCamel(rows);
 
     final freeText = criteria.query?.trim().toLowerCase();
     if (freeText == null || freeText.isEmpty) return results;
@@ -83,31 +75,36 @@ class FirebasePropertyDataSource implements PropertyDataSource {
 
   @override
   Future<List<Map<String, dynamic>>> fetchFeatured({int limit = 6}) async {
-    final snapshot = await _properties
-        .where('status', isEqualTo: PropertyStatus.approved.value)
-        .where('isFeatured', isEqualTo: true)
-        .orderBy('createdAt', descending: true)
-        .limit(limit)
-        .get();
-    return _toMaps(snapshot);
+    final rows = await _client
+        .from(DbTables.properties)
+        .select()
+        .eq('status', PropertyStatus.approved.value)
+        .eq('is_featured', true)
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return rowsToCamel(rows);
   }
 
   @override
   Future<List<Map<String, dynamic>>> fetchLatest({int limit = 6}) async {
-    final snapshot = await _properties
-        .where('status', isEqualTo: PropertyStatus.approved.value)
-        .orderBy('createdAt', descending: true)
-        .limit(limit)
-        .get();
-    return _toMaps(snapshot);
+    final rows = await _client
+        .from(DbTables.properties)
+        .select()
+        .eq('status', PropertyStatus.approved.value)
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return rowsToCamel(rows);
   }
 
   @override
   Future<Map<String, dynamic>?> getProperty(String propertyId) async {
-    final snapshot = await _properties.doc(propertyId).get();
-    final data = snapshot.data();
-    if (data == null) return null;
-    return <String, dynamic>{'id': snapshot.id, ...data};
+    final row = await _client
+        .from(DbTables.properties)
+        .select()
+        .eq('id', propertyId)
+        .maybeSingle();
+    if (row == null) return null;
+    return rowToCamel(row);
   }
 
   @override
@@ -115,34 +112,38 @@ class FirebasePropertyDataSource implements PropertyDataSource {
     String ownerId, {
     int limit = 50,
   }) async {
-    final snapshot = await _properties
-        .where('ownerId', isEqualTo: ownerId)
-        .orderBy('createdAt', descending: true)
-        .limit(limit)
-        .get();
-    return _toMaps(snapshot);
+    final rows = await _client
+        .from(DbTables.properties)
+        .select()
+        .eq('owner_id', ownerId)
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return rowsToCamel(rows);
   }
 
   @override
   Future<int> countOwnerProperties(String ownerId) async {
-    final snapshot = await _properties
-        .where('ownerId', isEqualTo: ownerId)
-        .count()
-        .get();
-    return snapshot.count ?? 0;
+    final response = await _client
+        .from(DbTables.properties)
+        .select('id')
+        .eq('owner_id', ownerId)
+        .count(CountOption.exact);
+    return response.count;
   }
 
   @override
   Stream<List<Map<String, dynamic>>> watchFavorites(String uid) {
-    return _firestore
-        .collection(FirestorePaths.users)
-        .doc(uid)
-        .collection('favorites')
-        .orderBy('createdAt', descending: true)
-        .snapshots()
+    return _client
+        .from(DbTables.favorites)
+        .stream(primaryKey: const <String>['user_id', 'property_id'])
+        .eq('user_id', uid)
+        .order('created_at', ascending: false)
         .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
+          (rows) => rows
+              .map((row) {
+                final camel = rowToCamel(row);
+                return <String, dynamic>{'id': camel['propertyId'], ...camel};
+              })
               .toList(growable: false),
         );
   }
@@ -152,15 +153,11 @@ class FirebasePropertyDataSource implements PropertyDataSource {
     required String uid,
     required FavoriteRecord favorite,
   }) async {
-    await _firestore
-        .collection(FirestorePaths.users)
-        .doc(uid)
-        .collection('favorites')
-        .doc(favorite.propertyId)
-        .set(<String, dynamic>{
-          ...favorite.toMap(),
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+    final row = mapToRow(<String, dynamic>{...favorite.toMap(), 'userId': uid});
+    row['created_at'] = DateTime.now().toUtc().toIso8601String();
+    await _client
+        .from(DbTables.favorites)
+        .upsert(row, onConflict: 'user_id,property_id');
   }
 
   @override
@@ -168,19 +165,10 @@ class FirebasePropertyDataSource implements PropertyDataSource {
     required String uid,
     required String propertyId,
   }) async {
-    await _firestore
-        .collection(FirestorePaths.users)
-        .doc(uid)
-        .collection('favorites')
-        .doc(propertyId)
-        .delete();
-  }
-
-  List<Map<String, dynamic>> _toMaps(
-    QuerySnapshot<Map<String, dynamic>> snapshot,
-  ) {
-    return snapshot.docs
-        .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
-        .toList(growable: false);
+    await _client
+        .from(DbTables.favorites)
+        .delete()
+        .eq('user_id', uid)
+        .eq('property_id', propertyId);
   }
 }

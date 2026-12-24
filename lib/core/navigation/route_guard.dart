@@ -4,7 +4,7 @@ import 'app_routes.dart';
 enum AuthGateStatus { initializing, signedOut, signedIn }
 
 /// Pure, testable route protection. The UI never decides authorization alone:
-/// Firestore/Storage rules enforce the same boundaries server-side.
+/// Supabase RLS/storage policies enforce the same boundaries server-side.
 class RouteGuard {
   const RouteGuard._();
 

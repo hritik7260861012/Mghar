@@ -1,6 +1,10 @@
 # MGARH — Phase 2 Report
 
-**Status:** TESTING COMPLETE – OWNER ACTIONS PENDING
+> Historical report from the pre-Supabase implementation. Firebase references
+> below describe the state at that time; see
+> [SUPABASE_SETUP.md](SUPABASE_SETUP.md) for the current backend.
+
+**Status:** TESTING COMPLETE — OWNER ACTIONS PENDING
 
 Phase 2 delivers the live marketplace workflows on top of the Phase 1
 foundation. All privileged writes run through authenticated Cloud Functions

@@ -1,7 +1,6 @@
 import 'model_utils.dart';
 
-/// A saved property. Stored under `users/{uid}/favorites/{propertyId}` so the
-/// path itself enforces per-user isolation in security rules.
+/// A saved property stored in `public.favorites` with per-user RLS isolation.
 class FavoriteRecord {
   const FavoriteRecord({
     required this.propertyId,

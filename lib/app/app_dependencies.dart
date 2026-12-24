@@ -1,15 +1,10 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../core/config/app_config.dart';
 import '../core/services/app_check_service.dart';
-import '../core/services/firebase_bootstrap.dart';
 import '../core/services/media_storage_service.dart';
 import '../core/services/messaging_service.dart';
 import '../core/services/preferences_service.dart';
+import '../core/services/supabase_bootstrap.dart';
 import '../data/datasources/auth_data_source.dart';
 import '../data/datasources/callable_data_source.dart';
 import '../data/datasources/engagement_data_source.dart';
@@ -47,47 +42,45 @@ class AppDependencies {
 
   factory AppDependencies.production({
     required PreferencesService preferences,
-    required FirebaseBootstrapResult bootstrap,
+    required SupabaseBootstrapResult bootstrap,
   }) {
     if (bootstrap.isReady) {
-      final firestore = FirebaseFirestore.instance;
-      final authDataSource = FirebaseAuthDataSource(FirebaseAuth.instance);
-      final userDataSource = FirebaseUserDataSource(firestore);
-      final callables = FirebaseCallableDataSource(
-        FirebaseFunctions.instanceFor(region: AppConfig.functionsRegion),
-      );
+      final client = Supabase.instance.client;
+      final authDataSource = SupabaseAuthDataSource(client);
+      final userDataSource = SupabaseUserDataSource(client);
+      final callables = SupabaseRpcDataSource(client);
 
-      final userRepository = FirebaseUserRepository(userDataSource);
+      final userRepository = SupabaseUserRepository(userDataSource);
       return AppDependencies(
         preferences: preferences,
         bootstrap: bootstrap,
-        authRepository: FirebaseAuthRepository(
+        authRepository: SupabaseAuthRepository(
           authDataSource,
           userDataSource,
           callables,
         ),
         userRepository: userRepository,
-        propertyRepository: FirebasePropertyRepository(
-          FirebasePropertyDataSource(firestore),
+        propertyRepository: SupabasePropertyRepository(
+          SupabasePropertyDataSource(client),
           callables,
         ),
-        verificationRepository: FirebaseVerificationRepository(
-          FirebaseVerificationDataSource(firestore),
+        verificationRepository: SupabaseVerificationRepository(
+          SupabaseVerificationDataSource(client),
           callables,
         ),
-        notificationRepository: FirebaseNotificationRepository(
-          FirebaseNotificationDataSource(firestore),
+        notificationRepository: SupabaseNotificationRepository(
+          SupabaseNotificationDataSource(client),
         ),
-        supportRepository: FirebaseSupportRepository(
-          FirebaseSupportDataSource(firestore),
+        supportRepository: SupabaseSupportRepository(
+          SupabaseSupportDataSource(client),
         ),
-        adminRepository: FirebaseAdminRepository(
-          FirebaseAdminDataSource(firestore),
+        adminRepository: SupabaseAdminRepository(
+          SupabaseAdminDataSource(client),
           userRepository,
           callables,
         ),
-        mediaStorage: FirebaseMediaStorageService(FirebaseStorage.instance),
-        messaging: FirebaseMessagingService(FirebaseMessaging.instance),
+        mediaStorage: SupabaseMediaStorageService(client),
+        messaging: SupabaseMessagingService(),
       );
     }
 
@@ -107,7 +100,7 @@ class AppDependencies {
   }
 
   final PreferencesService preferences;
-  final FirebaseBootstrapResult bootstrap;
+  final SupabaseBootstrapResult bootstrap;
   final AuthRepository authRepository;
   final UserRepository userRepository;
   final PropertyRepository propertyRepository;

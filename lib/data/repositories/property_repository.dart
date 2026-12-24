@@ -31,8 +31,8 @@ abstract interface class PropertyRepository {
   });
 }
 
-class FirebasePropertyRepository implements PropertyRepository {
-  FirebasePropertyRepository(this._dataSource, this._callables);
+class SupabasePropertyRepository implements PropertyRepository {
+  SupabasePropertyRepository(this._dataSource, this._callables);
 
   final PropertyDataSource _dataSource;
   final CallableDataSource _callables;

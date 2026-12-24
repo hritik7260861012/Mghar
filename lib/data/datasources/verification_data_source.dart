@@ -1,26 +1,27 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../core/constants/firestore_paths.dart';
+import '../../core/constants/db_tables.dart';
+import 'supabase_mappers.dart';
 
-/// Firestore read access for the signed-in owner's own verification record.
-/// Submission and review are trusted Cloud Function workflows.
+/// Postgres read access for the signed-in owner's own verification record.
+/// Submission and review are trusted SECURITY DEFINER RPC workflows.
 abstract interface class VerificationDataSource {
   Future<Map<String, dynamic>?> getVerification(String uid);
 }
 
-class FirebaseVerificationDataSource implements VerificationDataSource {
-  FirebaseVerificationDataSource(this._firestore);
+class SupabaseVerificationDataSource implements VerificationDataSource {
+  SupabaseVerificationDataSource(this._client);
 
-  final FirebaseFirestore _firestore;
+  final SupabaseClient _client;
 
   @override
   Future<Map<String, dynamic>?> getVerification(String uid) async {
-    final snapshot = await _firestore
-        .collection(FirestorePaths.ownerVerifications)
-        .doc(uid)
-        .get();
-    final data = snapshot.data();
-    if (data == null) return null;
-    return <String, dynamic>{'id': snapshot.id, ...data};
+    final row = await _client
+        .from(DbTables.ownerVerifications)
+        .select()
+        .eq('id', uid)
+        .maybeSingle();
+    if (row == null) return null;
+    return rowToCamel(row);
   }
 }

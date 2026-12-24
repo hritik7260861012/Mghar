@@ -1,334 +1,326 @@
 # MGARH — Database Schema
 
-Phase 2 uses Cloud Firestore (NoSQL) and Cloud Storage. The schema below is
-the contract shared by the Flutter models, the security rules, the indexes and
-the trusted Cloud Functions. All timestamps are Firestore server timestamps
-written by the client or a trusted backend.
+The backend is **Supabase Postgres** with **Row Level Security** and Supabase
+Storage. The source of truth is
+[`supabase/migrations/0001_init.sql`](../supabase/migrations/0001_init.sql).
+Models keep their historical camelCase map contract; datasources convert
+`snake_case` columns to those keys with `supabase_mappers.dart`. All
+timestamp columns are `timestamptz` with `now()` defaults (and
+`set_updated_at` triggers where applicable).
 
-## 1. Collection map
+## 1. Table map
 
 ```
-users/{uid}                                private account
-  ├── favorites/{propertyId}               saved listings
-  ├── notifications/{notificationId}       private inbox
-  └── devices/{tokenId}                    FCM device tokens
-
-public_profiles/{uid}                      public display data
-properties/{propertyId}                    listings
-owner_verifications/{uid}                  private KYC record
-property_reports/{reportId}                listing reports
-support_requests/{requestId}               support tickets
-admin_audit_logs/{logId}                   immutable audit trail
-admin_settings/{settingId}                 trusted configuration
-rate_limits/{action}_{uid}                 backend fixed-window counters
-booking_requests/{requestId}               reserved (Phase 3)
+profiles               private account (PK id = auth.users.id)
+public_profiles        public display data (PK id = profiles.id)
+properties             listings (PK id uuid)
+favorites              saved listings (PK user_id, property_id)
+owner_verifications    private KYC record (PK id = profiles.id)
+property_reports       listing abuse reports
+support_requests       support tickets
+notifications          private per-user inbox
+devices                device tokens (PK user_id, token_id)
+admin_audit_logs       immutable audit trail
+admin_settings         trusted configuration key/value
+rate_limits            RPC fixed-window counters (PK id = action_uid)
+booking_requests       reserved (Phase 3, deny-all RLS)
 ```
 
-## 2. `users/{uid}` — private account
+## 2. `profiles` — private account
 
-Document id equals the Firebase Auth uid.
+`id` equals the Supabase Auth uid (`uuid`, FK to `auth.users(id)` on delete
+cascade).
 
-| Field | Type | Notes |
+| Column | Type | Notes |
 | --- | --- | --- |
-| `uid` | string | Must equal the document id (rules enforce) |
-| `fullName` | string | 2–80 characters |
-| `email` | string | Normalized lowercase, ≤ 254 characters |
-| `phone` | string \| absent | E.164 format, e.g. `+919876543210` |
-| `role` | string | `renter` \| `owner` \| `admin`; clients can only create renter/owner |
-| `preferredLanguage` | string | `en` \| `hi` |
-| `profileImageUrl` | string \| null | Firebase Storage download URL |
-| `accountStatus` | string | `active` \| `pendingVerification` \| `suspended` \| `deactivated` |
-| `emailVerified` | bool | Mirrors Firebase Auth; client-created docs must be `false` |
-| `phoneVerified` | bool | Set by trusted verification flows |
-| `createdAt` | timestamp | Server timestamp |
-| `updatedAt` | timestamp | Server timestamp |
+| `id` | uuid | Auth uid |
+| `full_name` | text | 2–80 characters |
+| `email` | text | Derived from `auth.users` by `create_my_profile` |
+| `phone` | text \| null | Optional, E.164 format |
+| `role` | text | `renter` \| `owner` \| `admin` (admin only via dashboard SQL) |
+| `preferred_language` | text | `en` \| `hi` |
+| `profile_image_url` | text \| null | Public Storage URL |
+| `account_status` | text | `active` \| `pendingVerification` \| `suspended` \| `deactivated` |
+| `email_verified` | bool | Mirrors Auth; default false |
+| `phone_verified` | bool | Default false |
+| `created_at` / `updated_at` | timestamptz | `now()` |
 
-**Rules:** owner or admin read. Owner may update only `fullName`,
-`preferredLanguage`, `profileImageUrl`, `phone`, `updatedAt`. Role, email,
-account status and verification flags are immutable from the client. Client
-delete is denied; full account deletion runs through the trusted
-`deleteMyAccount` callable (requires a recent sign-in, removes the Auth user,
-profile, owned listings, Storage files and related records, and writes an audit
-entry).
+**Access:** select self or admin. Update only own row. The
+`profiles_protect_fields` trigger blocks client changes to `id`, `email`,
+`role`, `account_status`, `email_verified`, `phone_verified` and `created_at`;
+RLS blocks delete. Creation is only via `create_my_profile` (roles limited to
+renter/owner; also inserts `public_profiles` atomically).
 
-### `users/{uid}/favorites/{propertyId}`
+**Admin bootstrap:**
 
-| Field | Type | Notes |
+```sql
+update public.profiles set role = 'admin' where email = 'admin@example.com';
+```
+
+Run from the SQL editor/dashboard so the guard trigger is bypassed.
+
+## 3. `public_profiles` — public identity
+
+| Column | Type | Notes |
 | --- | --- | --- |
-| `propertyId` | string | Equals document id |
-| `propertyTitle` | string \| null | Snapshot for offline display |
-| `city` | string \| null | Snapshot |
-| `coverImageUrl` | string \| null | Snapshot |
-| `monthlyRent` | number \| null | Snapshot |
-| `createdAt` | timestamp | Server timestamp |
+| `id` | uuid | PK, FK `profiles(id)` cascade |
+| `display_name` | text | 2–80 characters |
+| `role` | text | `renter` \| `owner` \| `admin` |
+| `city` | text \| null | Optional |
+| `profile_image_url` | text \| null | Public URL |
+| `is_owner_verified` | bool | Server-managed (verification RPCs) |
+| `created_at` / `updated_at` | timestamptz | `now()` |
 
-**Rules:** owner-only read/write; document id must match `propertyId`; active
-accounts only.
+**Access:** anyone may read (anon + authenticated). Self may update
+`display_name`, `city`, `profile_image_url`, `updated_at`;
+`public_profiles_protect_fields` blocks `id`, `role`, `is_owner_verified` and
+`created_at`. Admin may delete. Insert only via `create_my_profile`. Email and
+phone are never stored here.
 
-### `users/{uid}/notifications/{notificationId}`
+## 4. `properties` — listings
 
-| Field | Type | Notes |
+| Column | Type | Notes |
 | --- | --- | --- |
-| `title` | string | Localized already? No — store plain text or a key |
-| `body` | string | Must not contain private contact data |
-| `type` | string | `system` \| `account` \| `property` \| `booking` \| `verification` \| `support` |
-| `isRead` | bool | Client may set true |
-| `createdAt` | timestamp | Server timestamp |
-| `data` | map | Small deep-link payload |
+| `id` | uuid | PK, default `gen_random_uuid()` |
+| `owner_id` | uuid | FK `profiles(id)` cascade |
+| `title` | text | 5–120 |
+| `description` | text | 20–4000 |
+| `category` | text | `room` \| `pg` \| `flat` \| `hostel` |
+| `city`, `state` | text | 2–80 |
+| `locality` | text | 2–100 |
+| `address_line` | text \| null | ≤ 200 |
+| `landmark` | text \| null | ≤ 120 |
+| `pin_code` | text \| null | `^[1-9][0-9]{5}$` |
+| `latitude`, `longitude` | double \| null | Both-or-neither, ranges -90..90 / -180..180 |
+| `monthly_rent` | integer | 100–10,000,000 |
+| `deposit` | integer | 0–100,000,000 (default 0) |
+| `furnishing` | text | `unfurnished` \| `semiFurnished` \| `furnished` |
+| `image_urls` | text[] | ≤ 8 public URLs under `property-images/{id}/images/` |
+| `status` | text | `draft` \| `pendingApproval` \| `approved` \| `rejected` \| `archived` \| `rented` |
+| `is_featured` | bool | Admin/backend controlled, default false |
+| `owner_verified` | bool | Synced from approved verification |
+| `available_from` | timestamptz \| null | Optional |
+| `created_at` / `updated_at` | timestamptz | `now()` |
+| `published_at` | timestamptz \| null | Set on approval |
+| `moderated_by` | uuid \| null | Admin uid |
+| `moderated_at` | timestamptz \| null | Last moderation |
+| `rejection_reason` | text \| null | Shown to owner |
 
-**Rules:** owner/admin read; owner may only flip `isRead` to true and set
-`readAt`. Create/delete are backend-only.
+**Access:** read allowed when `status = 'approved'` (public), or caller is the
+owner or an admin. All client writes are denied; writes go through RPCs:
 
-### `users/{uid}/devices/{tokenId}`
+- `save_property(p_property_id uuid, p_property_data jsonb, p_submit_for_review boolean)`
+  — active owner. Create requires null id and 0 images, returns
+  `{propertyId, status}`. Update checks ownership and rejects edits while
+  `pendingApproval`. Any other edit resets moderation fields and sets status to
+  `draft` or `pendingApproval`. Server-managed fields can never be set by the
+  caller. Validates all scalar ranges, optional coordinate pairs, PIN code and
+  image URL prefix/HTTPS/≤ 700 chars/≤ 8 unique.
+- `delete_property(p_property_id uuid)` — active owner; deletes the row and
+  best-effort removes `property-images/{id}/...` rows; returns
+  `{propertyId, deleted: true}`.
+- `moderate_property(p_property_id uuid, p_decision text, p_reason text)` —
+  admin; pending only. Approve sets `approved`, `published_at`, synced
+  `owner_verified`; reject stores `rejection_reason`. Writes
+  `admin_audit_logs` and notifies the owner.
 
-The document id is a sanitized/truncated FCM token (`deviceDocumentId`); the
-raw token is stored in the `token` field so trusted Cloud Functions can deliver
-push notifications.
+**Indexes:** `owner_id`, `status`, `(status, is_featured)`, `city`, `category`,
+`monthly_rent`.
 
-| Field | Type | Notes |
+### Search
+
+Public search filters equality on `status` and optional `city`, `category`,
+orders by `created_at` or `monthly_rent`, and applies free-text matching
+(title/locality) client-side over the fetched page. Introduce a dedicated search
+index if the catalogue grows.
+
+## 5. `favorites`
+
+| Column | Type | Notes |
 | --- | --- | --- |
-| `platform` | string | `android` \| `ios` \| `web` \| `other` |
-| `token` | string | Raw FCM registration token, 20–4096 characters |
-| `createdAt` | timestamp | Server timestamp |
-| `updatedAt` | timestamp | Server timestamp |
+| `user_id` | uuid | FK `profiles(id)` cascade |
+| `property_id` | uuid | FK `properties(id)` cascade |
+| `property_title` | text \| null | Snapshot |
+| `city` | text \| null | Snapshot |
+| `cover_image_url` | text \| null | Snapshot |
+| `monthly_rent` | integer \| null | Snapshot |
+| `created_at` | timestamptz | `now()` |
 
-**Rules:** owner-only read/delete; active accounts only on create/update; exact
-field allow-list (`platform`, `token`, `createdAt`, `updatedAt`) validated on
-every write. Broadcast delivery reads the token via the Admin SDK only.
+Primary key `(user_id, property_id)`. **Access:** own rows only; insert/update/
+delete require an active account. Realtime stream listens on `favorites`.
 
-## 3. `public_profiles/{uid}` — public identity
+## 6. `owner_verifications` — private KYC
 
-| Field | Type | Notes |
+`id` equals the owner uid (FK `profiles(id)` cascade).
+
+| Column | Type | Notes |
 | --- | --- | --- |
-| `uid` | string | Equals document id |
-| `displayName` | string | Public name |
-| `role` | string | `renter` \| `owner` (never admin) |
-| `city` | string \| null | Optional |
-| `profileImageUrl` | string \| null | Public URL |
-| `isOwnerVerified` | bool | Server-managed |
-| `createdAt` | timestamp | Server timestamp |
-| `updatedAt` | timestamp | Server timestamp |
+| `status` | text | `pending` \| `approved` \| `rejected` |
+| `document_paths` | text[] | 0–5 private object paths in `verification-documents` |
+| `reviewer_uid` | uuid \| null | Admin uid |
+| `review_notes` | text \| null | Internal notes |
+| `submitted_at` | timestamptz | `now()` |
+| `reviewed_at` | timestamptz \| null | |
+| `updated_at` | timestamptz | `now()` |
 
-**Rules:** anyone may read. The owner may create with `role` renter/owner and
-`isOwnerVerified == false`; updates are limited to `displayName`, `city`,
-`profileImageUrl`, `updatedAt`. Email and phone must never be copied here.
+**Access:** owner or admin select only; all client writes denied.
 
-## 4. `properties/{propertyId}` — listings
+- `submit_owner_verification(p_document_paths text[])` — active owner, rate
+  limited. 1–5 unique paths matching `{uid}/{file}` (file 1–120 chars,
+  `[A-Za-z0-9._-]+`), each object must exist in `verification-documents`.
+  Blocks pending/approved records, resets review fields, deletes previously
+  attached docs that were removed, notifies owner, returns `{status: pending}`.
+- `review_owner_verification(p_target_uid uuid, p_decision text, p_notes text)`
+  — admin. Pending only; reject requires notes 3–500 chars. Updates
+  `public_profiles.is_owner_verified` and `properties.owner_verified` for all
+  owned listings, writes audit log and notifies the owner.
 
-| Field | Type | Notes |
+## 7. `property_reports`
+
+| Column | Type | Notes |
 | --- | --- | --- |
-| `ownerId` | string | Auth uid of the owner |
-| `title` | string | Listing title |
-| `description` | string | Full description |
-| `category` | string | `room` \| `pg` \| `flat` \| `hostel` |
-| `city` | string | Search filter |
-| `state` | string | Indian state |
-| `locality` | string | Area/locality |
-| `addressLine` | string \| null | Optional |
-| `landmark` | string \| null | Optional |
-| `pinCode` | string \| null | 6-digit Indian PIN |
-| `latitude` | number \| null | Optional; external map links only |
-| `longitude` | number \| null | Optional |
-| `monthlyRent` | number | INR per month |
-| `deposit` | number | INR |
-| `furnishing` | string | `unfurnished` \| `semiFurnished` \| `furnished` |
-| `imageUrls` | array<string> | Storage download URLs |
-| `status` | string | `draft` \| `pendingApproval` \| `approved` \| `rejected` \| `archived` \| `rented` |
-| `isFeatured` | bool | Admin/backend controlled |
-| `ownerVerified` | bool | Admin/backend controlled |
-| `availableFrom` | timestamp \| null | Optional |
-| `createdAt` | timestamp | Server timestamp |
-| `updatedAt` | timestamp | Server timestamp |
-| `publishedAt` | timestamp \| null | Set on approval |
-| `moderatedBy` | string \| null | Admin uid of last moderation |
-| `moderatedAt` | timestamp \| null | Last moderation time |
-| `rejectionReason` | string \| null | Shown to the owner when rejected |
+| `id` | uuid | PK |
+| `property_id` | uuid | FK `properties(id)` cascade |
+| `reporter_uid` | uuid | FK `profiles(id)` cascade |
+| `reason` | text | 3–120 |
+| `details` | text \| null | Optional |
+| `status` | text | `open` \| `inReview` \| `resolved` \| `dismissed` |
+| `created_at` / `updated_at` | timestamptz | `now()` |
 
-**Rules (Phase 2):** read allowed when `status == approved` (public), or when
-the caller is the owner, or the caller has the admin claim. All client writes
-are denied; writes go through trusted callables:
+**Access:** reporter or admin select; active signed-in users insert for
+themselves with `status = 'open'`; admins update/delete. Index on `status`.
 
-- `saveProperty` — owner-only. Create returns `propertyId` for a draft; update
-  checks stored ownership and rejects edits while `pendingApproval`. Any other
-  owner edit resets moderation fields and moves the listing to `draft` or
-  `pendingApproval`. Server-managed fields (`status`, `isFeatured`,
-  `ownerVerified`, `publishedAt`, moderation metadata) can never be set by the
-  caller. Image URLs must live under `properties/{propertyId}/images/`.
-- `deleteProperty` — owner-only; deletes the document and its Storage folder.
-- `moderateProperty` — admin-only; approve sets `publishedAt`, syncs
-  `ownerVerified` from `owner_verifications/{ownerId}`; reject stores
-  `rejectionReason`. Both write `admin_audit_logs` and notify the owner.
+## 8. `support_requests`
 
-### Search queries and indexes
-
-Public search uses equality filters on `status` (+ optional `city`,
-`category`) and orders by `createdAt` or `monthlyRent`. Composite indexes are
-defined in `firestore.indexes.json`:
-
-- `status + createdAt`
-- `status + city + createdAt`
-- `status + category + createdAt`
-- `status + city + category + createdAt`
-- `status + monthlyRent`
-- `status + city + monthlyRent`
-- `status + category + monthlyRent`
-- `status + city + category + monthlyRent`
-- `status + isFeatured + createdAt`
-- `ownerId + createdAt`
-- `ownerId + status + createdAt`
-- `owner_verifications: status + submittedAt`
-- `property_reports: status + createdAt`
-- `users: role + createdAt`
-
-Free-text search is currently applied client-side over the fetched page
-(title/locality), which keeps Phase 1 index requirements small. Phase 2 should
-introduce a dedicated search index (for example Algolia or Firestore vector /
-prefix fields) if catalogue size grows.
-
-## 5. `owner_verifications/{uid}` — private KYC
-
-Document id equals the owner uid.
-
-| Field | Type | Notes |
+| Column | Type | Notes |
 | --- | --- | --- |
-| `status` | string | `notSubmitted` \| `pending` \| `approved` \| `rejected` |
-| `documentPaths` | array<string> | Private Storage paths |
-| `reviewerUid` | string \| null | Admin uid |
-| `reviewNotes` | string \| null | Internal notes; never public |
-| `submittedAt` | timestamp \| null | |
-| `reviewedAt` | timestamp \| null | |
+| `id` | uuid | PK |
+| `uid` | uuid | FK `profiles(id)` cascade |
+| `subject` | text | 4–120 |
+| `message` | text | 10–2000 |
+| `status` | text | `open` \| `inProgress` \| `resolved` \| `closed` |
+| `created_at` / `updated_at` | timestamptz | `now()` |
 
-**Rules:** owner/admin read only; all client writes denied. Submission runs
-through `submitOwnerVerification` (owner-only, 1–5 documents under the caller's
-own `verification_documents/{uid}/` prefix, files must exist in Storage,
-previous removed files are cleaned up, rate limited). Review runs through
-`reviewOwnerVerification` (admin-only; approve/reject with required reject
-notes; updates `public_profiles.isOwnerVerified` and `properties.ownerVerified`
-for all owned listings; writes an audit entry and notifies the owner). Documents
-live under `verification_documents/{uid}/...` and are never public.
+**Access:** own or admin select; active user inserts own with `status = 'open'`;
+admins update/delete.
 
-## 6. `property_reports/{reportId}` — abuse reports
+## 9. `notifications`
 
-| Field | Type | Notes |
+| Column | Type | Notes |
 | --- | --- | --- |
-| `propertyId` | string | Reported listing |
-| `reporterUid` | string | Must equal caller |
-| `reason` | string | 3–120 characters |
-| `details` | string \| null | Optional longer text |
-| `status` | string | `open` \| `inReview` \| `resolved` \| `dismissed` |
-| `createdAt` | timestamp | Server timestamp |
+| `id` | uuid | PK |
+| `user_id` | uuid | FK `profiles(id)` cascade |
+| `title`, `body` | text | Never include private contact data |
+| `type` | text | `system` \| `account` \| `property` \| `booking` \| `verification` \| `support` |
+| `is_read` | bool | Default false; client may set true |
+| `read_at` | timestamptz \| null | When read |
+| `data` | jsonb | Small deep-link payload (e.g. `{propertyId, route}`) |
+| `created_at` | timestamptz | `now()` |
 
-**Rules:** reporter/admin read; signed-in active users may create with
-`reporterUid == request.auth.uid` and `status == open`; update/delete are
-admin-only.
+**Access:** own or admin select; owner may only change read state
+(`notifications_protect_fields` blocks other columns). Insert/delete are
+server/RPC-only. Index on `(user_id, created_at desc)`. Included in Realtime
+publication.
 
-## 7. `support_requests/{requestId}` — support tickets
+## 10. `devices`
 
-| Field | Type | Notes |
+Primary key `(user_id, token_id)`. `token_id` is the sanitized/truncated token
+(`deviceDocumentId`); raw token is in `token`.
+
+| Column | Type | Notes |
 | --- | --- | --- |
-| `uid` | string | Must equal caller |
-| `subject` | string | 4–120 characters |
-| `message` | string | 10–2000 characters |
-| `status` | string | `open` \| `inProgress` \| `resolved` \| `closed` |
-| `createdAt` | timestamp | Server timestamp |
-| `updatedAt` | timestamp | Server timestamp |
+| `user_id` | uuid | FK `profiles(id)` cascade |
+| `token_id` | text | Sanitized key |
+| `platform` | text | `android` \| `ios` \| `web` \| `other` |
+| `token` | text | 20–4096 characters |
+| `created_at` / `updated_at` | timestamptz | `now()` |
 
-**Rules:** admins read/update; signed-in active users may create for
-themselves with `status == open`.
+**Access:** owner read/delete; active owner insert/update. Remote push providers
+are not configured on the free tier, so tokens are stored for future use while
+in-app notifications are delivered through `notifications`.
 
-## 8. `admin_audit_logs/{logId}` — audit trail
+## 11. `admin_audit_logs`
 
-| Field | Type | Notes |
+| Column | Type | Notes |
 | --- | --- | --- |
-| `actorUid` | string | Admin or `system` |
-| `action` | string | e.g. `admin.grant`, `admin_settings.update` |
-| `targetType` | string \| null | e.g. `user`, `admin_settings` |
-| `targetId` | string \| null | Target document id |
-| `summary` | string \| null | Human-readable description |
-| `createdAt` | timestamp | Server timestamp |
+| `id` | uuid | PK |
+| `actor_uid` | uuid | Admin or user uid (no cascade, log persists) |
+| `action` | text | e.g. `property.approve`, `property.reject`, `verification.approve`, `verification.reject`, `account.delete`, `notification.broadcast` |
+| `target_type` | text \| null | `property`, `owner_verification`, `user`, `broadcast` |
+| `target_id` | text \| null | Target id |
+| `summary` | text \| null | Human-readable description |
+| `created_at` | timestamptz | `now()` |
 
-**Rules:** admin read only; every client write denied. Written exclusively by
-Cloud Functions (Admin SDK bypasses rules).
+**Access:** admin select only; clients cannot write. Written by RPC helpers
+(`write_audit`). Index on `created_at desc`.
 
-## 9. `admin_settings/{settingId}` — trusted configuration
+## 12. `admin_settings`
 
-A small key/value document set for moderation policy, feature flags and the
-one-time bootstrap marker (`admin_settings/bootstrap`).
+Key/value configuration (`id text primary key`, `value jsonb`, `updated_by uuid`,
+`updated_at timestamptz`). **Access:** admin select only; writes are
+server/dashboard-only. Optional audit trigger for writes is not required by the
+current app workflows.
 
-| Field | Type | Notes |
+## 13. `rate_limits`
+
+| Column | Type | Notes |
 | --- | --- | --- |
-| `updatedBy` | string | Admin uid or `system` |
-| `updatedAt` | timestamp | Server timestamp |
-| … | any | Setting-specific fields |
+| `id` | text | PK, `${action}_${uid}` |
+| `uid` | uuid | Caller uid |
+| `action` | text | `property_write`, `verification_submit`, `account_delete`, `admin_action`, `admin_broadcast` |
+| `count` | integer | Requests in current window |
+| `window_start` | timestamptz | Fixed window start |
+| `updated_at` | timestamptz | `now()` |
 
-**Rules:** admin read only; client writes denied. The
-`auditAdminSettingsWrite` trigger records every write.
-
-## 10. `rate_limits/{action}_{uid}` — backend counters
-
-Fixed-window rate-limit documents written only by Cloud Functions using a
-transaction.
-
-| Field | Type | Notes |
-| --- | --- | --- |
-| `uid` | string | Caller uid |
-| `action` | string | `property_write`, `verification_submit`, `account_delete`, `admin_action`, `admin_broadcast` |
-| `count` | number | Requests in the current window |
-| `windowStart` | timestamp | Start of the fixed window |
-| `updatedAt` | timestamp | Server timestamp |
-
-**Rules:** all client reads and writes denied. Limits enforced by the
-callables: `property_write` 60/hour, `verification_submit` 10/hour,
+**Access:** all client reads/writes denied. Limits enforced inside RPCs via
+`enforce_rate_limit`: `property_write` 60/hour, `verification_submit` 10/hour,
 `account_delete` 5/hour, `admin_action` 600/hour, `admin_broadcast` 30/hour.
-Exceeding a limit throws `resource-exhausted`, which the client maps to
-`rateLimited`.
+Exceeding raises SQLSTATE `MG429`, mapped by the client to `rateLimited`.
+Index on `uid`.
 
-## 11. `booking_requests/{requestId}` — reserved
+## 14. `booking_requests` — reserved (Phase 3)
 
-Documented for Phase 3. Fields planned: `propertyId`, `renterId`, `ownerId`,
-`propertyTitle`, `message`, `status`, `preferredMoveInDate`, `createdAt`,
-`updatedAt`. **Rules currently deny all access.** Do not enable until the
-workflow, notifications and rules are implemented together.
+Columns: `id`, `property_id`, `renter_id`, `owner_id`, `property_title`,
+`message`, `status` (`pending`/`accepted`/`declined`/`cancelled`/`completed`),
+`preferred_move_in_date`, `created_at`, `updated_at`. RLS is enabled with **no
+policies**, so all access is denied until the workflow is implemented.
 
-## 12. Cloud Functions (trusted backend, `asia-south1`)
+## 15. RPC reference
 
-| Callable / trigger | Access | Purpose |
+| RPC | Access | Purpose |
 | --- | --- | --- |
-| `saveProperty` | owner | Create/update own listing; moderation reset |
-| `deleteProperty` | owner | Delete own listing + Storage media |
-| `moderateProperty` | admin | Approve/reject pending listings |
-| `submitOwnerVerification` | owner | Submit/resubmit private verification docs |
-| `reviewOwnerVerification` | admin | Approve/reject owner verification |
-| `deleteMyAccount` | signed-in | Delete account, listings, files and Auth user (recent login required) |
-| `broadcastNotification` | admin | In-app notification + FCM push to active users (max 5000 per run) |
-| `setAdminClaim` | admin | Grant/revoke the `admin` custom claim |
-| `bootstrapFirstAdmin` | one-time | Consume the bootstrap marker and grant first admin |
-| `auditAdminSettingsWrite` | trigger | Audit `admin_settings` writes |
+| `create_my_profile(p_full_name, p_role, p_preferred_language, p_phone, p_profile_image_url)` | signed-in | Atomic profile + public profile creation |
+| `save_property(p_property_id, p_property_data, p_submit_for_review)` | active owner | Create/update listing |
+| `delete_property(p_property_id)` | active owner | Delete listing + images |
+| `moderate_property(p_property_id, p_decision, p_reason)` | admin | Approve/reject listing |
+| `submit_owner_verification(p_document_paths)` | active owner | Submit verification docs |
+| `review_owner_verification(p_target_uid, p_decision, p_notes)` | admin | Review verification |
+| `delete_my_account()` | signed-in, recent login | Self-service account deletion (rows/files; `auth.users` via dashboard) |
+| `broadcast_notification(p_title, p_body)` | admin | In-app notification to active users (max 5000) |
 
-All callables verify authentication and role, enforce a fixed-window rate
-limit, and write audit entries for moderation and account actions.
+Internal helpers (`enforce_rate_limit`, `write_audit`, `notify_user`,
+`require_*`, validation helpers) have `EXECUTE` revoked from client roles.
+SQLSTATEs raised: `MG429` rate limited, `MG412` precondition failed, `MG410`
+recent login required, `MG409` conflict, `MG404` not found, `MG403` permission
+denied, `MG400` invalid input, `MG401` session invalid.
 
-## 13. Cloud Storage layout
+## 16. Storage layout
 
-| Path | Contents | Max size |
-| --- | --- | --- |
-| `users/{uid}/profile/{file}` | Profile images (`jpeg`, `png`, `webp`) | 5 MB |
-| `properties/{id}/images/{file}` | Listing images; active property owner write, public read | 5 MB |
-| `properties/{id}/videos/{file}` | Listing videos; backend only | — |
-| `verification_documents/{uid}/{file}` | KYC documents (`pdf`, images) | 10 MB |
+| Bucket | Path | Contents | Max size |
+| --- | --- | --- | --- |
+| `profile-images` | `{uid}/profile/{file}` | Profile images (public) | 5 MB |
+| `property-images` | `{propertyId}/images/{file}` | Listing images (public) | 5 MB |
+| `verification-documents` | `{uid}/{file}` | Private KYC docs | 10 MB |
 
-Listing image writes use cross-service rules (`firestore.get` on
-`properties/{id}`) to require an active signed-in owner. The `saveProperty`
-callable re-validates every image URL before attaching it to a listing.
-Client-side validation lives in `MediaValidator`; Storage rules enforce the
-same limits and content types.
+Policies, MIME types (`jpeg`/`png`/`webp`, plus `pdf` for verification) and
+ownership checks are defined in the migration. `save_property` re-validates
+image URLs and `submit_owner_verification` re-validates document paths and
+existence. Verification documents are never public; admins use signed URLs.
 
-## 14. Data minimization
+## 17. Data minimization
 
-- No Aadhaar numbers, PAN numbers, bank details or payment data are collected
-  in Phase 2. Verification documents are generic identity proofs stored
-  privately.
+- No Aadhaar numbers, PAN numbers, bank details or payment data are collected.
 - Verification documents are private and referenced by path only.
 - Public profiles never contain email or phone.
 - Notification bodies must not include phone numbers, addresses or booking
-  notes; deep-link payloads should carry ids, not personal data.
+  notes; deep-link payloads carry ids/routes only.

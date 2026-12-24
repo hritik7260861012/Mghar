@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgarh/app/app_dependencies.dart';
 import 'package:mgarh/app/mg_app.dart';
-import 'package:mgarh/core/services/firebase_bootstrap.dart';
+import 'package:mgarh/core/services/supabase_bootstrap.dart';
 import 'package:mgarh/core/services/preferences_service.dart';
 import 'package:mgarh/features/home/home_screen.dart';
 import 'package:mgarh/features/onboarding/onboarding_screen.dart';
@@ -13,15 +13,15 @@ AppDependencies _dependencies({bool onboardingCompleted = true}) {
   });
   return AppDependencies.production(
     preferences: preferences,
-    bootstrap: const FirebaseBootstrapResult(
-      availability: FirebaseAvailability.notConfigured,
-      debugMessage: 'Placeholder Firebase options in tests',
+    bootstrap: const SupabaseBootstrapResult(
+      availability: SupabaseAvailability.notConfigured,
+      debugMessage: 'Placeholder Supabase configuration in tests',
     ),
   );
 }
 
 void main() {
-  testWidgets('placeholder Firebase builds the public home without fake data', (
+  testWidgets('placeholder Supabase builds the public home without fake data', (
     tester,
   ) async {
     final dependencies = _dependencies();
@@ -33,7 +33,7 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(find.byType(SplashScreen), findsNothing);
     // The localized setup banner must make the placeholder state obvious.
-    expect(find.textContaining('Firebase is not configured'), findsOneWidget);
+    expect(find.textContaining('Supabase is not configured'), findsOneWidget);
   });
 
   testWidgets('first launch shows onboarding instead of the home page', (

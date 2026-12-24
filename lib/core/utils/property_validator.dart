@@ -18,8 +18,8 @@ enum PropertyFormField {
   images,
 }
 
-/// Pure Dart listing validation mirroring the trusted `saveProperty` callable
-/// and `functions/src/properties.ts`. The backend remains the source of truth.
+/// Pure Dart listing validation mirroring the trusted `save_property` SQL RPC.
+/// The backend remains the source of truth.
 class PropertyDraftValidator {
   const PropertyDraftValidator._();
 

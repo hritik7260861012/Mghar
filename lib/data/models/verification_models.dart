@@ -21,8 +21,8 @@ enum VerificationStatus {
   }
 }
 
-/// Owner identity verification foundation. Documents are stored privately and
-/// are never readable publicly.
+/// Owner identity verification foundation. Documents are stored privately in
+/// the verification-documents bucket and are never readable publicly.
 class OwnerVerification {
   const OwnerVerification({
     required this.uid,
@@ -108,8 +108,8 @@ class PropertyReport {
   }
 }
 
-/// Audit records are written only by trusted backend services; the Flutter
-/// client is read-only for this collection.
+/// Audit records are written only by trusted RPC workflows; the Flutter client
+/// is read-only for this table.
 class AdminAuditLog {
   const AdminAuditLog({
     required this.id,

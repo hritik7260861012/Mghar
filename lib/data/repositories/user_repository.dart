@@ -7,7 +7,7 @@ import '../models/app_user.dart';
 
 /// Profile read/write operations. Only fields a user may legitimately change
 /// are updatable; role and verification state are excluded by model design and
-/// by Firestore rules.
+/// by RLS/trigger protections.
 abstract interface class UserRepository {
   Future<AppUser?> getUser(String uid);
   Stream<AppUser?> watchUser(String uid);
@@ -27,8 +27,8 @@ abstract interface class UserRepository {
   Future<void> removeDeviceToken({required String uid, required String token});
 }
 
-class FirebaseUserRepository implements UserRepository {
-  FirebaseUserRepository(this._dataSource);
+class SupabaseUserRepository implements UserRepository {
+  SupabaseUserRepository(this._dataSource);
 
   final UserDataSource _dataSource;
 
@@ -127,7 +127,7 @@ class UnavailableUserRepository implements UserRepository {
 
   Future<Never> _fail() async => throw const AppException(
     AppErrorCode.authNotConfigured,
-    debugMessage: 'Firebase is not configured',
+    debugMessage: 'Supabase is not configured',
   );
 
   @override

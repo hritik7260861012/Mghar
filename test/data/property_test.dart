@@ -3,7 +3,7 @@ import 'package:mgarh/data/models/property.dart';
 
 void main() {
   group('Property.fromMap', () {
-    test('parses a complete Firestore document', () {
+    test('parses a complete Supabase/Postgres row', () {
       final property = Property.fromMap('prop-1', <String, dynamic>{
         'ownerId': 'owner-1',
         'title': 'Sunny room near metro',

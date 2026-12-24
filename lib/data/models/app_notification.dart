@@ -23,8 +23,7 @@ enum NotificationType {
   }
 }
 
-/// Private, per-user notification stored at
-/// `users/{uid}/notifications/{notificationId}`.
+/// Private, per-user notification stored in `public.notifications`.
 class AppNotification {
   const AppNotification({
     required this.id,

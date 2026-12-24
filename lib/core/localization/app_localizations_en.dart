@@ -133,18 +133,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'The page you are looking for does not exist or has moved.';
 
   @override
-  String get firebaseNotConfiguredTitle => 'Firebase setup required';
+  String get firebaseNotConfiguredTitle => 'Supabase setup required';
   @override
   String get firebaseNotConfiguredBody =>
-      'MGARH is not connected to a Firebase project yet. Authentication, profiles and property data stay disabled until real project credentials are added.';
+      'MGARH is not connected to a Supabase project yet. Authentication, profiles and property data stay disabled until real project credentials are added.';
   @override
   String get firebaseNotConfiguredHint =>
-      'Replace lib/firebase_options.dart with your FlutterFire-generated file and add the Android google-services.json. See docs/FIREBASE_SETUP.md.';
+      'Add MGARH_SUPABASE_URL and MGARH_SUPABASE_ANON_KEY with --dart-define, run supabase/migrations/0001_init.sql, and see docs/SUPABASE_SETUP.md.';
   @override
   String get firebaseAuthDisabledBanner =>
-      'Firebase is not configured. Sign-in and data features are disabled.';
+      'Supabase is not configured. Sign-in and data features are disabled.';
   @override
-  String get firebaseInitFailedTitle => 'Firebase could not start';
+  String get firebaseInitFailedTitle => 'Supabase could not start';
 
   @override
   String get fieldRequired => 'This field is required';
@@ -733,7 +733,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Information we collect: account details such as name, email address, mobile number, preferred language and account type; profile photos you choose to upload; property details supplied by owners; and support requests you submit.\n\n'
       'How we use information: to authenticate you, operate your dashboard, display approved property listings, respond to support requests, prevent abuse and comply with applicable Indian law. MGARH does not collect rent, security deposits or booking payments.\n\n'
       'What is public: only the public profile fields approved for display, such as your display name and account type, and approved property information. Private contact details are never published by default.\n\n'
-      'Retention and security: Firestore security rules restrict access to private records to their owner and trusted administrators. Verification documents are stored privately. Data is retained only as long as needed for the purposes above.\n\n'
+      'Retention and security: Supabase Row Level Security policies restrict access to private records to their owner and trusted administrators. Verification documents are stored privately. Data is retained only as long as needed for the purposes above.\n\n'
       'Your choices: you may request correction or deletion of your account through support, subject to legal record-keeping obligations.\n\n'
       'This placeholder must be reviewed and approved before launch.';
 
@@ -775,7 +775,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminMetricOpenReports => 'Open reports';
   @override
   String get adminMetricsUnavailable =>
-      'Live metrics require a configured Firebase project and an administrator claim.';
+      'Live metrics require a configured Supabase project and an administrator role.';
   @override
   String get adminUsersTitle => 'User management';
   @override
@@ -810,7 +810,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Global settings are restricted to trusted administrators and are not editable from the client in Phase 1.';
   @override
   String get adminProtectedNotice =>
-      'Protected area. Access requires a verified Firebase custom claim of admin.';
+      'Protected area. Access requires an administrator role on your profile.';
   @override
   String get adminAccessDeniedTitle => 'Administrator access required';
   @override
@@ -818,7 +818,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your account does not have administrator authorization for this panel.';
   @override
   String get adminClaimMissingBody =>
-      'Administrator permission is granted only through Firebase custom claims by trusted backend tooling. It cannot be requested from the app.';
+      'Administrator access is granted only through trusted backend tooling by setting your profile role. It cannot be requested from the app.';
   @override
   String get adminReadOnlyNotice =>
       'Phase 1 provides navigation foundations. Moderation actions are implemented in later phases with server-side audit logging.';
@@ -879,7 +879,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Directions open in Google Maps outside MGARH.';
   @override
   String get secureOwnershipNotice =>
-      'Access is enforced by Firestore security rules, not just the interface.';
+      'Access is enforced by Supabase Row Level Security policies, not just the interface.';
   @override
   String get profileIncompleteTitle => 'Complete your profile';
   @override
@@ -1048,7 +1048,7 @@ class AppLocalizationsEn extends AppLocalizations {
   // Phase 2: admin moderation -----------------------------------------------
   @override
   String get adminModerationNotice =>
-      'Moderation actions run through trusted Cloud Functions, are rate limited and are written to the audit log.';
+      'Moderation actions run through trusted SQL RPCs, are rate limited and are written to the audit log.';
   @override
   String get adminApprove => 'Approve';
   @override

@@ -1,8 +1,3 @@
-import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart';
-
-import '../config/app_config.dart';
-
 /// A push payload restricted to the fields MGARH is willing to surface. Never
 /// contains private booking notes, identity data or contact details.
 class PushMessage {
@@ -27,94 +22,38 @@ abstract interface class MessagingService {
   Future<void> deleteToken();
 }
 
-/// Must be a top-level function and annotated so release builds keep it.
-/// It initializes Firebase in the background isolate without touching UI or
-/// private data.
-@pragma('vm:entry-point')
-Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // The system tray renders notification payloads. No application state is
-  // modified here, so no private booking or identity data is exposed.
-}
-
-class FirebaseMessagingService implements MessagingService {
-  FirebaseMessagingService(this._messaging);
-
-  final FirebaseMessaging _messaging;
+/// In-app-only messaging used on the Supabase free tier.
+///
+/// Notifications are delivered through the `notifications` table and watched
+/// in real time by the app. Remote push (FCM/APNs) would require a paid push
+/// provider, so this implementation keeps the interface working without
+/// claiming a device token. `requestPermission` returns true so the in-app
+/// notification preference can still be toggled in Settings.
+class SupabaseMessagingService implements MessagingService {
+  SupabaseMessagingService();
 
   @override
-  Future<void> initialize() async {
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-    await _messaging.setForegroundNotificationPresentationOptions(
-      alert: true,
-      badge: true,
-      sound: true,
-    );
-  }
+  Future<void> initialize() async {}
 
   @override
-  Future<bool> requestPermission() async {
-    final settings = await _messaging.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-      provisional: false,
-    );
-    return settings.authorizationStatus == AuthorizationStatus.authorized ||
-        settings.authorizationStatus == AuthorizationStatus.provisional;
-  }
+  Future<bool> requestPermission() async => true;
 
   @override
-  Future<String?> getToken() async {
-    try {
-      // Firebase Messaging 17 deprecates getToken in favour of register() +
-      // onRegistered (which returns an Installation ID). Phase 1 only stores
-      // the device token for Phase 2 delivery work, so the stable legacy token
-      // is kept deliberately until the server contract is finalised.
-      if (kIsWeb) {
-        if (AppConfig.fcmWebVapidKey.isEmpty) return null;
-        // ignore: deprecated_member_use
-        return await _messaging.getToken(vapidKey: AppConfig.fcmWebVapidKey);
-      }
-      // ignore: deprecated_member_use
-      return await _messaging.getToken();
-    } catch (_) {
-      return null;
-    }
-  }
+  Future<String?> getToken() async => null;
 
   @override
-  Stream<String> onTokenRefresh() =>
-      // ignore: deprecated_member_use
-      _messaging.onTokenRefresh;
+  Stream<String> onTokenRefresh() => const Stream<String>.empty();
 
   @override
-  Stream<PushMessage> onForegroundMessage() {
-    return FirebaseMessaging.onMessage.map(_toPushMessage);
-  }
+  Stream<PushMessage> onForegroundMessage() =>
+      const Stream<PushMessage>.empty();
 
   @override
-  Stream<PushMessage> onNotificationOpened() {
-    return FirebaseMessaging.onMessageOpenedApp.map(_toPushMessage);
-  }
+  Stream<PushMessage> onNotificationOpened() =>
+      const Stream<PushMessage>.empty();
 
   @override
-  Future<void> deleteToken() async {
-    try {
-      // ignore: deprecated_member_use
-      await _messaging.deleteToken();
-    } catch (_) {
-      // Token cleanup is best effort on logout.
-    }
-  }
-
-  PushMessage _toPushMessage(RemoteMessage message) {
-    final notification = message.notification;
-    return PushMessage(
-      title: notification?.title ?? '',
-      body: notification?.body ?? '',
-      data: message.data.map((key, value) => MapEntry(key, value.toString())),
-    );
-  }
+  Future<void> deleteToken() async {}
 }
 
 class UnavailableMessagingService implements MessagingService {

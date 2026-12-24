@@ -1,19 +1,18 @@
 import 'dart:async';
 
-import 'package:cloud_functions/cloud_functions.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_exception.dart';
 
-/// Converts platform/Firebase errors into stable [AppException]s.
+/// Converts platform/Supabase errors into stable [AppException]s.
 class ErrorMapper {
   const ErrorMapper._();
 
   static AppException map(Object error) {
     if (error is AppException) return error;
-    if (error is FirebaseAuthException) return _auth(error);
-    if (error is FirebaseFunctionsException) return _functions(error);
-    if (error is FirebaseException) return _firebase(error);
+    if (error is AuthException) return _auth(error);
+    if (error is PostgrestException) return _postgrest(error);
+    if (error is StorageException) return _storage(error);
     if (error is TimeoutException) {
       return AppException(
         AppErrorCode.networkUnavailable,
@@ -33,6 +32,9 @@ class ErrorMapper {
         text.contains('failed host lookup') ||
         text.contains('network is unreachable') ||
         text.contains('connection refused') ||
+        text.contains('connection closed') ||
+        text.contains('clientexception') ||
+        text.contains('xmlhttprequest error') ||
         text.contains('internet')) {
       return AppException(
         AppErrorCode.networkUnavailable,
@@ -47,121 +49,82 @@ class ErrorMapper {
     );
   }
 
-  static AppException _auth(FirebaseAuthException e) {
+  static AppException _auth(AuthException e) {
     final code = switch (e.code) {
-      'invalid-email' => AppErrorCode.invalidEmail,
-      'user-disabled' => AppErrorCode.authAccountDisabled,
-      'user-not-found' => AppErrorCode.authUserNotFound,
-      'wrong-password' => AppErrorCode.authWrongPassword,
-      'invalid-credential' => AppErrorCode.authInvalidCredentials,
-      'email-already-in-use' => AppErrorCode.authEmailInUse,
-      'weak-password' => AppErrorCode.authWeakPassword,
-      'operation-not-allowed' => AppErrorCode.authOperationNotAllowed,
-      'too-many-requests' => AppErrorCode.authTooManyRequests,
-      'invalid-verification-code' ||
-      'invalid-verification-id' => AppErrorCode.authInvalidVerificationCode,
-      'phone-number-already-in-use' => AppErrorCode.authPhoneInUse,
-      'requires-recent-login' => AppErrorCode.authRequiresRecentLogin,
-      'missing-verification-code' ||
-      'missing-verification-id' => AppErrorCode.authPhoneVerificationFailed,
-      'quota-exceeded' ||
-      'captcha-check-failed' ||
-      'invalid-app-credential' => AppErrorCode.authRecaptchaFailed,
-      'network-request-failed' => AppErrorCode.networkUnavailable,
-      'user-mismatch' ||
-      'invalid-user-token' ||
-      'user-token-expired' => AppErrorCode.authSessionExpired,
+      'invalid_credentials' => AppErrorCode.authInvalidCredentials,
+      'user_not_found' => AppErrorCode.authUserNotFound,
+      'email_exists' ||
+      'user_already_exists' ||
+      'identity_already_exists' => AppErrorCode.authEmailInUse,
+      'weak_password' || 'same_password' => AppErrorCode.authWeakPassword,
+      'email_not_confirmed' => AppErrorCode.authEmailNotVerified,
+      'over_request_rate_limit' ||
+      'over_email_send_rate_limit' ||
+      'over_sms_send_rate_limit' => AppErrorCode.authTooManyRequests,
+      'reauthentication_needed' => AppErrorCode.authRequiresRecentLogin,
+      'phone_exists' => AppErrorCode.authPhoneInUse,
+      'invalid_email' => AppErrorCode.invalidEmail,
+      'signup_disabled' ||
+      'email_provider_disabled' ||
+      'provider_disabled' => AppErrorCode.authOperationNotAllowed,
+      'user_banned' => AppErrorCode.authAccountDisabled,
+      'otp_expired' ||
+      'otp_disabled' => AppErrorCode.authInvalidVerificationCode,
+      'phone_provider_disabled' => AppErrorCode.authOperationNotAllowed,
+      'captcha_failed' => AppErrorCode.authRecaptchaFailed,
+      'session_expired' ||
+      'bad_jwt' ||
+      'refresh_token_not_found' ||
+      'refresh_token_already_used' ||
+      'no_authorization' => AppErrorCode.authSessionExpired,
       _ => AppErrorCode.unknown,
     };
     return AppException(
       code,
-      debugMessage: '${e.code}: ${e.message}',
+      debugMessage: '${e.code ?? 'auth'}: ${e.message}',
       cause: e,
     );
   }
 
-  static AppException _functions(FirebaseFunctionsException e) {
-    final details = e.details;
-    final reason = details is Map ? details['reason'] : null;
+  static AppException _postgrest(PostgrestException e) {
     final code = switch (e.code) {
-      'unauthenticated' => AppErrorCode.authSessionExpired,
-      'permission-denied' => AppErrorCode.permissionDenied,
-      'invalid-argument' || 'out-of-range' => AppErrorCode.invalidInput,
-      'not-found' || 'unimplemented' => AppErrorCode.documentNotFound,
-      'already-exists' || 'aborted' => AppErrorCode.conflict,
-      'failed-precondition' =>
-        reason == 'requires-recent-login'
-            ? AppErrorCode.authRequiresRecentLogin
-            : AppErrorCode.preconditionFailed,
-      'resource-exhausted' => AppErrorCode.rateLimited,
-      'unavailable' || 'deadline-exceeded' => AppErrorCode.networkUnavailable,
-      'internal' => AppErrorCode.serviceUnavailable,
-      'data-loss' => AppErrorCode.invalidData,
-      _ => AppErrorCode.unknown,
-    };
-    return AppException(
-      code,
-      debugMessage: '${e.code}: ${e.message}',
-      cause: e,
-    );
-  }
-
-  static AppException _firebase(FirebaseException e) {
-    if (e.plugin == 'firebase_storage') {
-      return switch (e.code) {
-        'unauthorized' || 'permission-denied' => AppException(
-          AppErrorCode.permissionDenied,
-          debugMessage: e.message,
-          cause: e,
-        ),
-        'object-not-found' => AppException(
-          AppErrorCode.documentNotFound,
-          debugMessage: e.message,
-          cause: e,
-        ),
-        'retry-limit-exceeded' || 'canceled' => AppException(
-          AppErrorCode.storageUploadFailed,
-          debugMessage: e.message,
-          cause: e,
-        ),
-        _ => AppException(
-          AppErrorCode.storageUploadFailed,
-          debugMessage: e.message,
-          cause: e,
-        ),
-      };
-    }
-    return switch (e.code) {
-      'permission-denied' => AppException(
-        AppErrorCode.permissionDenied,
-        debugMessage: e.message,
-        cause: e,
-      ),
-      'unavailable' || 'deadline-exceeded' => AppException(
-        AppErrorCode.networkUnavailable,
-        debugMessage: e.message,
-        cause: e,
-      ),
-      'not-found' => AppException(
-        AppErrorCode.documentNotFound,
-        debugMessage: e.message,
-        cause: e,
-      ),
-      'already-exists' => AppException(
-        AppErrorCode.conflict,
-        debugMessage: e.message,
-        cause: e,
-      ),
-      'failed-precondition' => AppException(
-        AppErrorCode.serviceUnavailable,
-        debugMessage: e.message,
-        cause: e,
-      ),
-      _ => AppException(
+      'MG429' => AppErrorCode.rateLimited,
+      'MG412' => AppErrorCode.preconditionFailed,
+      'MG410' => AppErrorCode.authRequiresRecentLogin,
+      'MG409' => AppErrorCode.conflict,
+      'MG404' => AppErrorCode.documentNotFound,
+      'MG403' => AppErrorCode.permissionDenied,
+      'MG400' => AppErrorCode.invalidInput,
+      'MG401' => AppErrorCode.authSessionExpired,
+      '42501' => AppErrorCode.permissionDenied,
+      'PGRST116' || 'P0002' => AppErrorCode.documentNotFound,
+      '23505' || '23503' => AppErrorCode.conflict,
+      '23514' || '22P02' || 'P0001' => AppErrorCode.invalidInput,
+      'PGRST301' || 'PGRST302' || 'PGRST303' => AppErrorCode.authSessionExpired,
+      '57014' => AppErrorCode.serviceUnavailable,
+      final other when other != null && other.startsWith('PGRST') =>
         AppErrorCode.unknown,
-        debugMessage: '${e.plugin}/${e.code}: ${e.message}',
-        cause: e,
-      ),
+      _ => AppErrorCode.unknown,
     };
+    return AppException(
+      code,
+      debugMessage: '${e.code ?? 'postgrest'}: ${e.message}',
+      cause: e,
+    );
+  }
+
+  static AppException _storage(StorageException e) {
+    final code = switch (e.statusCode) {
+      '404' => AppErrorCode.documentNotFound,
+      '401' || '403' => AppErrorCode.permissionDenied,
+      '413' => AppErrorCode.storageTooLarge,
+      '429' => AppErrorCode.rateLimited,
+      _ => AppErrorCode.storageUploadFailed,
+    };
+    return AppException(
+      code,
+      debugMessage: '${e.statusCode ?? 'storage'}: ${e.message}',
+      cause: e,
+    );
   }
 }

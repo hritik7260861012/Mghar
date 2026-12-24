@@ -15,7 +15,7 @@ import '../../shared/widgets/mg_feedback.dart';
 import '../../shared/widgets/mg_text_field.dart';
 
 /// Starts phone verification for an already signed-in account. The OTP screen
-/// is reused; on success the session is refreshed from Firestore.
+/// is reused; on success the session is refreshed from Supabase.
 class LinkPhoneScreen extends StatefulWidget {
   const LinkPhoneScreen({super.key});
 

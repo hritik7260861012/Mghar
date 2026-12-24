@@ -1,8 +1,8 @@
 import 'validator_errors.dart';
 
 /// Centralized, reusable validators. Pure Dart so they can be unit-tested
-/// without Flutter or Firebase. Never rely on these alone for authorization;
-/// Firestore rules re-validate every privileged write.
+/// without Flutter or Supabase. Never rely on these alone for authorization;
+/// RLS policies and RPCs re-validate every privileged write.
 class Validators {
   const Validators._();
 
@@ -75,7 +75,7 @@ class Validators {
     return digits;
   }
 
-  /// Builds the E.164 representation used by Firebase Phone Auth.
+  /// Builds the E.164 representation used by phone-auth screens.
   static String toE164IndianMobile(String value) =>
       '+91${normalizeIndianMobile(value)}';
 

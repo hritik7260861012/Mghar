@@ -196,8 +196,8 @@ class Property {
   }
 }
 
-/// Client-writable listing payload sent to the trusted `saveProperty`
-/// callable. Server-managed fields (status, ownerId, isFeatured, ownerVerified,
+/// Client-writable listing payload sent to the trusted `save_property` RPC.
+/// Server-managed fields (status, ownerId, isFeatured, ownerVerified,
 /// publishedAt, moderation metadata) are intentionally absent.
 class PropertyDraft {
   const PropertyDraft({

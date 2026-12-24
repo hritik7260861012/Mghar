@@ -138,7 +138,7 @@ class DashboardScaffold extends StatelessWidget {
         bottom: false,
         child: Column(
           children: <Widget>[
-            const FirebaseConfigBanner(),
+            const SupabaseConfigBanner(),
             Expanded(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

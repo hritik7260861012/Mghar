@@ -1,14 +1,15 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../core/constants/firestore_paths.dart';
+import '../../core/constants/db_tables.dart';
 import '../models/app_user.dart';
 import '../models/public_profile.dart';
 import '../models/user_role.dart';
+import 'supabase_mappers.dart';
 
-/// Firestore access for private account documents. Repositories own all
+/// Supabase/Postgres access for private account profiles. Repositories own all
 /// mapping, validation and authorization decisions; this class only performs
 /// the raw reads and writes.
 abstract interface class UserDataSource {
@@ -33,27 +34,34 @@ abstract interface class UserDataSource {
   Future<List<AppUser>> listUsers({int limit = 50});
 }
 
-class FirebaseUserDataSource implements UserDataSource {
-  FirebaseUserDataSource(this._firestore);
+class SupabaseUserDataSource implements UserDataSource {
+  SupabaseUserDataSource(this._client);
 
-  final FirebaseFirestore _firestore;
+  final SupabaseClient _client;
+
+  static const String _profileColumns =
+      'id, full_name, email, phone, role, preferred_language, '
+      'profile_image_url, account_status, email_verified, phone_verified, '
+      'created_at, updated_at';
 
   @override
   Future<Map<String, dynamic>?> getUser(String uid) async {
-    final snapshot = await _firestore
-        .collection(FirestorePaths.users)
-        .doc(uid)
-        .get();
-    return snapshot.data();
+    final row = await _client
+        .from(DbTables.profiles)
+        .select(_profileColumns)
+        .eq('id', uid)
+        .maybeSingle();
+    if (row == null) return null;
+    return rowToCamel(row);
   }
 
   @override
   Stream<Map<String, dynamic>?> watchUser(String uid) {
-    return _firestore
-        .collection(FirestorePaths.users)
-        .doc(uid)
-        .snapshots()
-        .map((snapshot) => snapshot.data());
+    return _client
+        .from(DbTables.profiles)
+        .stream(primaryKey: const <String>['id'])
+        .eq('id', uid)
+        .map((rows) => rows.isEmpty ? null : rowToCamel(rows.first));
   }
 
   @override
@@ -61,54 +69,58 @@ class FirebaseUserDataSource implements UserDataSource {
     required AppUser user,
     required PublicProfile publicProfile,
   }) async {
-    final batch = _firestore.batch();
-    final userRef = _firestore.collection(FirestorePaths.users).doc(user.uid);
-    batch.set(userRef, <String, dynamic>{
-      ...user.toCreateMap(),
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-
-    final publicRef = _firestore
-        .collection(FirestorePaths.publicProfiles)
-        .doc(user.uid);
-    batch.set(publicRef, <String, dynamic>{
-      ...publicProfile.toMap(),
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-
-    await batch.commit();
+    // Profile creation is a SECURITY DEFINER workflow: it derives email from
+    // auth.users, limits roles to renter/owner and creates both rows atomically.
+    await _client.rpc(
+      'create_my_profile',
+      params: <String, dynamic>{
+        'p_full_name': user.fullName.trim(),
+        'p_role': user.role.value,
+        'p_preferred_language': user.preferredLanguage.code,
+        'p_phone': user.phone,
+        'p_profile_image_url': publicProfile.profileImageUrl,
+      },
+    );
   }
 
   @override
   Future<void> updateSelfFields(String uid, Map<String, dynamic> fields) async {
-    await _firestore.collection(FirestorePaths.users).doc(uid).update({
-      ...fields,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    final now = DateTime.now().toUtc().toIso8601String();
+    final row = <String, dynamic>{
+      if (fields.containsKey('fullName'))
+        'full_name': (fields['fullName'] as String?)?.trim(),
+      if (fields.containsKey('preferredLanguage'))
+        'preferred_language': fields['preferredLanguage'],
+      if (fields.containsKey('profileImageUrl'))
+        'profile_image_url': fields['profileImageUrl'],
+      if (fields.containsKey('phone')) 'phone': fields['phone'],
+      'updated_at': now,
+    };
+    await _client.from(DbTables.profiles).update(row).eq('id', uid);
+
     // Keep the public profile display name in sync without exposing private
-    // fields. The rules allow only these fields for the owner.
+    // fields. Triggers restrict updates to display-related columns.
     final displayName = fields['fullName'];
     if (displayName is String && displayName.trim().isNotEmpty) {
-      await _firestore.collection(FirestorePaths.publicProfiles).doc(uid).set(
-        <String, dynamic>{
-          'displayName': displayName.trim(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      await _client
+          .from(DbTables.publicProfiles)
+          .update(<String, dynamic>{
+            'display_name': displayName.trim(),
+            'updated_at': now,
+          })
+          .eq('id', uid);
     }
   }
 
   @override
   Future<void> updatePhone(String uid, String phone) async {
-    await _firestore.collection(FirestorePaths.users).doc(uid).update(
-      <String, dynamic>{
-        'phone': phone,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-    );
+    await _client
+        .from(DbTables.profiles)
+        .update(<String, dynamic>{
+          'phone': phone,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', uid);
   }
 
   @override
@@ -118,17 +130,15 @@ class FirebaseUserDataSource implements UserDataSource {
     required String token,
     required String platform,
   }) async {
-    await _firestore
-        .collection(FirestorePaths.users)
-        .doc(uid)
-        .collection('devices')
-        .doc(tokenId)
-        .set(<String, dynamic>{
-          'platform': platform,
-          'token': token,
-          'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+    final now = DateTime.now().toUtc().toIso8601String();
+    await _client.from(DbTables.devices).upsert(<String, dynamic>{
+      'user_id': uid,
+      'token_id': tokenId,
+      'platform': platform,
+      'token': token,
+      'created_at': now,
+      'updated_at': now,
+    }, onConflict: 'user_id,token_id');
   }
 
   @override
@@ -136,36 +146,37 @@ class FirebaseUserDataSource implements UserDataSource {
     required String uid,
     required String tokenId,
   }) async {
-    await _firestore
-        .collection(FirestorePaths.users)
-        .doc(uid)
-        .collection('devices')
-        .doc(tokenId)
-        .delete();
+    await _client
+        .from(DbTables.devices)
+        .delete()
+        .eq('user_id', uid)
+        .eq('token_id', tokenId);
   }
 
   @override
   Future<List<AppUser>> listUsers({int limit = 50}) async {
-    final snapshot = await _firestore
-        .collection(FirestorePaths.users)
-        .orderBy('createdAt', descending: true)
-        .limit(limit)
-        .get();
-    return snapshot.docs
-        .map((doc) => AppUser.fromMap(doc.id, doc.data()))
+    final rows = await _client
+        .from(DbTables.profiles)
+        .select(_profileColumns)
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return rows
+        .map((row) {
+          final camel = rowToCamel(row);
+          return AppUser.fromMap('${camel['id']}', camel);
+        })
         .toList(growable: false);
   }
 }
 
-/// Helper used by both repositories and rules documentation. The document id
-/// is sanitized/truncated for Firestore safety; the raw FCM token is stored in
-/// the `token` field so the backend can deliver push notifications.
+/// Helper shared with repositories and docs. Device id is sanitized/truncated
+/// for Postgres key safety while the raw token is stored in `token`.
 String deviceDocumentId(String token) {
   final safe = token.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
   return safe.length <= 120 ? safe : safe.substring(0, 120);
 }
 
-/// Normalized platform label accepted by `firestore.rules` for device docs.
+/// Normalized platform label accepted by the devices table check constraint.
 String devicePlatformName() {
   if (kIsWeb) return 'web';
   return switch (defaultTargetPlatform) {

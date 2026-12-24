@@ -1,7 +1,8 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../core/constants/firestore_paths.dart';
+import '../../core/constants/db_tables.dart';
 import '../models/support_request.dart';
+import 'supabase_mappers.dart';
 
 abstract interface class NotificationDataSource {
   Stream<List<Map<String, dynamic>>> watchUserNotifications(String uid);
@@ -9,52 +10,44 @@ abstract interface class NotificationDataSource {
   Future<void> markAllRead(String uid);
 }
 
-class FirebaseNotificationDataSource implements NotificationDataSource {
-  FirebaseNotificationDataSource(this._firestore);
+class SupabaseNotificationDataSource implements NotificationDataSource {
+  SupabaseNotificationDataSource(this._client);
 
-  final FirebaseFirestore _firestore;
-
-  CollectionReference<Map<String, dynamic>> _collection(String uid) =>
-      _firestore
-          .collection(FirestorePaths.users)
-          .doc(uid)
-          .collection('notifications');
+  final SupabaseClient _client;
 
   @override
   Stream<List<Map<String, dynamic>>> watchUserNotifications(String uid) {
-    return _collection(uid)
-        .orderBy('createdAt', descending: true)
+    return _client
+        .from(DbTables.notifications)
+        .stream(primaryKey: const <String>['id'])
+        .eq('user_id', uid)
+        .order('created_at', ascending: false)
         .limit(50)
-        .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
-              .toList(growable: false),
-        );
+        .map(rowsToCamel);
   }
 
   @override
   Future<void> markRead({required String uid, required String id}) async {
-    await _collection(uid).doc(id).update(<String, dynamic>{
-      'isRead': true,
-      'readAt': FieldValue.serverTimestamp(),
-    });
+    await _client
+        .from(DbTables.notifications)
+        .update(<String, dynamic>{
+          'is_read': true,
+          'read_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', id)
+        .eq('user_id', uid);
   }
 
   @override
   Future<void> markAllRead(String uid) async {
-    final snapshot = await _collection(uid)
-        .where('isRead', isEqualTo: false)
-        .get();
-    if (snapshot.docs.isEmpty) return;
-    final batch = _firestore.batch();
-    for (final doc in snapshot.docs) {
-      batch.update(doc.reference, <String, dynamic>{
-        'isRead': true,
-        'readAt': FieldValue.serverTimestamp(),
-      });
-    }
-    await batch.commit();
+    await _client
+        .from(DbTables.notifications)
+        .update(<String, dynamic>{
+          'is_read': true,
+          'read_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('user_id', uid)
+        .eq('is_read', false);
   }
 }
 
@@ -62,27 +55,32 @@ abstract interface class SupportDataSource {
   Future<String> createSupportRequest(SupportRequest request);
 }
 
-class FirebaseSupportDataSource implements SupportDataSource {
-  FirebaseSupportDataSource(this._firestore);
+class SupabaseSupportDataSource implements SupportDataSource {
+  SupabaseSupportDataSource(this._client);
 
-  final FirebaseFirestore _firestore;
+  final SupabaseClient _client;
 
   @override
   Future<String> createSupportRequest(SupportRequest request) async {
-    final reference = _firestore
-        .collection(FirestorePaths.supportRequests)
-        .doc();
-    await reference.set(<String, dynamic>{
-      ...request.toCreateMap(),
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    return reference.id;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final row = await _client
+        .from(DbTables.supportRequests)
+        .insert(<String, dynamic>{
+          'uid': request.uid,
+          'subject': request.subject.trim(),
+          'message': request.message.trim(),
+          'status': 'open',
+          'created_at': now,
+          'updated_at': now,
+        })
+        .select('id')
+        .single();
+    return '${row['id']}';
   }
 }
 
-/// Admin-facing reads that are only permitted by Firestore rules when the
-/// caller's trusted `admin` custom claim is present.
+/// Admin-facing reads permitted by RLS only when the caller's private profile
+/// has `role = 'admin'`.
 abstract interface class AdminDataSource {
   Future<int> countUsers();
   Future<int> countPendingProperties();
@@ -96,98 +94,79 @@ abstract interface class AdminDataSource {
   Future<List<Map<String, dynamic>>> fetchAuditLogs({int limit = 25});
 }
 
-class FirebaseAdminDataSource implements AdminDataSource {
-  FirebaseAdminDataSource(this._firestore);
+class SupabaseAdminDataSource implements AdminDataSource {
+  SupabaseAdminDataSource(this._client);
 
-  final FirebaseFirestore _firestore;
+  final SupabaseClient _client;
 
-  @override
-  Future<int> countUsers() async =>
-      (await _firestore.collection(FirestorePaths.users).count().get()).count ??
-      0;
-
-  @override
-  Future<int> countPendingProperties() async =>
-      (await _firestore
-              .collection(FirestorePaths.properties)
-              .where('status', isEqualTo: 'pendingApproval')
-              .count()
-              .get())
-          .count ??
-      0;
+  Future<int> _count(String table, {String? column, String? equals}) async {
+    var query = _client.from(table).select('id');
+    if (column != null && equals != null) {
+      query = query.eq(column, equals);
+    }
+    final response = await query.count(CountOption.exact);
+    return response.count;
+  }
 
   @override
-  Future<int> countPendingVerifications() async =>
-      (await _firestore
-              .collection(FirestorePaths.ownerVerifications)
-              .where('status', isEqualTo: 'pending')
-              .count()
-              .get())
-          .count ??
-      0;
+  Future<int> countUsers() => _count(DbTables.profiles);
 
   @override
-  Future<int> countOpenReports() async =>
-      (await _firestore
-              .collection(FirestorePaths.propertyReports)
-              .where('status', isEqualTo: 'open')
-              .count()
-              .get())
-          .count ??
-      0;
+  Future<int> countPendingProperties() =>
+      _count(DbTables.properties, column: 'status', equals: 'pendingApproval');
+
+  @override
+  Future<int> countPendingVerifications() =>
+      _count(DbTables.ownerVerifications, column: 'status', equals: 'pending');
+
+  @override
+  Future<int> countOpenReports() =>
+      _count(DbTables.propertyReports, column: 'status', equals: 'open');
 
   @override
   Future<List<Map<String, dynamic>>> fetchPendingProperties({
     int limit = 25,
   }) async {
-    final snapshot = await _firestore
-        .collection(FirestorePaths.properties)
-        .where('status', isEqualTo: 'pendingApproval')
-        .orderBy('createdAt', descending: true)
-        .limit(limit)
-        .get();
-    return snapshot.docs
-        .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
-        .toList(growable: false);
+    final rows = await _client
+        .from(DbTables.properties)
+        .select()
+        .eq('status', 'pendingApproval')
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return rowsToCamel(rows);
   }
 
   @override
   Future<List<Map<String, dynamic>>> fetchPendingVerifications({
     int limit = 25,
   }) async {
-    final snapshot = await _firestore
-        .collection(FirestorePaths.ownerVerifications)
-        .where('status', isEqualTo: 'pending')
-        .orderBy('submittedAt', descending: true)
-        .limit(limit)
-        .get();
-    return snapshot.docs
-        .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
-        .toList(growable: false);
+    final rows = await _client
+        .from(DbTables.ownerVerifications)
+        .select()
+        .eq('status', 'pending')
+        .order('submitted_at', ascending: false)
+        .limit(limit);
+    return rowsToCamel(rows);
   }
 
   @override
   Future<List<Map<String, dynamic>>> fetchOpenReports({int limit = 25}) async {
-    final snapshot = await _firestore
-        .collection(FirestorePaths.propertyReports)
-        .where('status', isEqualTo: 'open')
-        .orderBy('createdAt', descending: true)
-        .limit(limit)
-        .get();
-    return snapshot.docs
-        .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
-        .toList(growable: false);
+    final rows = await _client
+        .from(DbTables.propertyReports)
+        .select()
+        .eq('status', 'open')
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return rowsToCamel(rows);
   }
 
   @override
   Future<List<Map<String, dynamic>>> fetchAuditLogs({int limit = 25}) async {
-    final snapshot = await _firestore
-        .collection(FirestorePaths.adminAuditLogs)
-        .orderBy('createdAt', descending: true)
-        .limit(limit)
-        .get();
-    return snapshot.docs
-        .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
-        .toList(growable: false);
+    final rows = await _client
+        .from(DbTables.adminAuditLogs)
+        .select()
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return rowsToCamel(rows);
   }
 }

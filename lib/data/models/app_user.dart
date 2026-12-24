@@ -2,11 +2,11 @@ import '../../core/localization/app_localizations.dart';
 import 'model_utils.dart';
 import 'user_role.dart';
 
-/// Private account document stored at `users/{uid}`.
+/// Private account row stored in `public.profiles`.
 ///
-/// The role stored here is validated by Firestore rules: a user can never
-/// change it. Administrator privileges additionally require the trusted
-/// `admin` custom claim, so a tampered document alone grants nothing.
+/// The role stored here is protected by RLS and triggers: a user can never
+/// change it. Administrator privileges are resolved from this server-managed
+/// role in `AuthSession`, so a tampered client payload alone grants nothing.
 class AppUser {
   const AppUser({
     required this.uid,

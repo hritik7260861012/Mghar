@@ -1,7 +1,7 @@
 # MGARH — Architecture
 
-This document describes how the Phase 1 Flutter client is organized, how data
-flows, and where Phase 2 features plug in.
+This document describes the Flutter client and the free-tier Supabase backend
+it talks to.
 
 ## 1. Technology
 
@@ -11,11 +11,11 @@ flows, and where Phase 2 features plug in.
 | Component library | `material_ui` (Material fork) used consistently across all UI files |
 | Navigation | `go_router` with a central route table and redirect guard |
 | State | `ChangeNotifier` controllers + `InheritedWidget` scope |
-| Backend | Firebase Auth, Cloud Firestore, Cloud Storage, FCM, App Check |
-| Backend functions | TypeScript Cloud Functions (callable claim management, audit triggers) |
+| Backend | Supabase (Auth, Postgres + RLS, Storage, Realtime) — free tier friendly |
+| Backend workflows | SQL `SECURITY DEFINER` RPCs in `supabase/migrations/0001_init.sql` |
 | Preferences | `shared_preferences` |
 | Localization | Hand-written `AppLocalizations` contract with `en` and `hi` implementations |
-| Images | `image_picker` + Firebase Storage |
+| Images | `image_picker` + Supabase Storage |
 | External links | `url_launcher` (no Maps SDK) |
 
 > **Important:** every UI file imports `package:material_ui/material_ui.dart`.
@@ -36,22 +36,24 @@ lib/
 │   └── router.dart             # all GoRoutes + redirect policy
 ├── core/
 │   ├── config/app_config.dart  # compile-time --dart-define config
-│   ├── constants/              # Firestore + Storage path contracts
-│   ├── errors/                 # AppException + platform error mapping
+│   ├── constants/              # DB table + Storage bucket path contracts
+│   ├── errors/                 # AppException + Supabase error mapping
 │   ├── localization/           # AppLocalizations, en, hi
 │   ├── navigation/             # route constants + pure RouteGuard
-│   ├── services/               # Firebase bootstrap, App Check, messaging,
-│   │                           # media storage, preferences
+│   ├── services/               # Supabase bootstrap, App Check stub, messaging
+│   │                           # stub, media storage, preferences
 │   ├── theme/                  # colors, spacing, light/dark themes
 │   └── utils/                  # validators, formatters, feedback helpers
 ├── data/
-│   ├── datasources/            # raw Firebase access
-│   ├── models/                 # immutable domain models
+│   ├── datasources/            # raw Supabase queries + snake/camel mappers
+│   ├── models/                 # immutable domain models (camelCase maps)
 │   └── repositories/           # validation + mapping + error translation
 ├── features/                   # one folder per vertical feature/screen
 └── shared/
     ├── layout/                 # public/auth/dashboard scaffolds
     └── widgets/                # design-system components
+supabase/
+└── migrations/0001_init.sql    # tables, triggers, RLS, storage policies, RPCs
 ```
 
 ## 3. Layers and dependency direction
@@ -63,27 +65,32 @@ features (UI)
 repositories (business rules, validation, error mapping)
    │
    ▼
-datasources (Firebase SDK calls)
+datasources (Supabase SDK calls, snake_case ↔ camelCase mapping)
    │
    ▼
-Firebase (Auth / Firestore / Storage / FCM / App Check)
+Supabase (Auth / Postgres + RLS / Storage / Realtime / RPCs)
 ```
 
-- Widgets never call the Firebase SDK directly.
-- Repositories are interfaces; `Firebase*` implementations are used in
-  production and `Unavailable*` implementations are used when Firebase is not
+- Widgets never call the Supabase SDK directly.
+- Repositories are interfaces; `Supabase*` implementations are used in
+  production and `Unavailable*` implementations are used when Supabase is not
   configured (and in widget tests).
+- Models keep their historical camelCase map contract. Datasources convert rows
+  with `supabase_mappers.dart` (`rowToCamel`, `mapToRow`, `rowsToCamel`) so UI
+  code and model parsing stay unchanged.
 - Screens depend on interfaces, which keeps them testable without a real
   project.
 
 ## 4. Composition and startup
 
 1. `main()` initializes the Flutter binding and `SharedPreferences`.
-2. `FirebaseBootstrap.initialize()` validates `DefaultFirebaseOptions`.
-   - Empty/`REPLACE` values or a placeholder project id return
-     `FirebaseAvailability.notConfigured` **without** initializing Firebase.
-   - Otherwise Firebase Core/Auth/Firestore/Storage/Messaging/App Check are
-     initialized, and emulators are wired when configured.
+2. `SupabaseBootstrap.initialize()` validates the `--dart-define` URL/key via
+   `SupabaseConfigValidator`.
+   - Empty/`REPLACE` values, malformed URLs or malformed keys return
+     `SupabaseAvailability.notConfigured` **without** initializing Supabase.
+   - Otherwise `Supabase.initialize(url:, publishableKey:)` runs, the cloud
+     client is available through `Supabase.instance.client`, and the no-op
+     App Check stub records its note.
 3. `AppDependencies.production(...)` wires repositories. If the bootstrap is
    not ready, every repository becomes an `Unavailable*` implementation that
    throws a stable `authNotConfigured` application error.
@@ -114,13 +121,13 @@ public, and which prefixes are protected. `RouteGuard` is a pure function:
 - `/admin/*` requires the admin role, `/owner/*` owner, `/renter/*` renter
 - wrong role → `/unauthorized`
 
-Client guards are UX only. Firestore and Storage rules enforce the same
-boundaries server-side; the admin role additionally requires a trusted custom
-claim.
+Client guards are UX only. Supabase RLS policies, Storage policies and RPC role
+checks enforce the same boundaries server-side; admin access is resolved from
+the trigger-protected `profiles.role`.
 
 ## 7. Localization
 
-`AppLocalizations` is an abstract class with 338 string getters, a delegate and
+`AppLocalizations` is an abstract class with string getters, a delegate and
 supported locales (`en`, `hi`). The English and Hindi classes implement every
 getter, so adding a string is a compile-time enforced change across both
 languages. Language choice is persisted and applied through `MaterialApp.locale`.
@@ -141,29 +148,36 @@ The `intl` package is used for currency, date and number formatting.
 
 ## 9. Error handling
 
-- Datasources let platform exceptions propagate.
+- Datasources let Supabase exceptions propagate.
 - Repositories translate them into `AppException` with a stable `AppErrorCode`.
-- `ErrorMapper` covers Firebase Auth, Firestore, Storage and Core failures,
-  including rate limiting, network, permission and configuration errors.
+- `ErrorMapper` covers Supabase Auth (`AuthException`), PostgREST/RPC
+  (`PostgrestException`, including custom `MG4xx` SQLSTATEs), Storage
+  (`StorageException`), timeouts and network failures.
 - UI maps error codes to localized messages via `context.l10n.errorMessage`.
 - Validation is centralized in `core/utils/validators.dart` and mirrored by
-  rules where relevant.
+  RLS/RPC checks where relevant.
 
-## 10. Phase 2 backend workflows
+## 10. Backend workflows (SQL RPCs)
 
-- `properties` stays read-only for clients. Owner create/edit/delete and admin
-  moderation run through trusted callables (`saveProperty`, `deleteProperty`,
-  `moderateProperty` in `functions/src/properties.ts`).
-- `owner_verifications` is written by `submitOwnerVerification` /
-  `reviewOwnerVerification`; `admin_audit_logs` is backend-written.
-- `CallableDataSource` is the single seam over `cloud_functions`; repositories
-  call it and map errors through `ErrorMapper`.
-- FCM device tokens are stored at `users/{uid}/devices/{tokenId}` (raw token in
-  the `token` field) and delivered to by backend helpers.
-- `deleteMyAccount` and `broadcastNotification` live in
-  `functions/src/account.ts` and `functions/src/notifications.ts`.
+- `properties`, `owner_verifications`, `notifications`, `admin_audit_logs` and
+  `rate_limits` are read-only or closed to clients; writes go through
+  `SECURITY DEFINER` RPCs in `supabase/migrations/0001_init.sql`.
+- `SupabaseRpcDataSource` is the single seam over `supabase.rpc`; repositories
+  keep calling the historical camelCase workflow names (`saveProperty`,
+  `deleteProperty`, `moderateProperty`, `submitOwnerVerification`,
+  `reviewOwnerVerification`, `broadcastNotification`, `deleteMyAccount`) and
+  the adapter maps them to snake_case Postgres functions and `p_` parameters.
+- `create_my_profile` is called directly by `SupabaseUserDataSource` and
+  derives the account email from `auth.users`, limiting roles to renter/owner
+  and creating `profiles` + `public_profiles` atomically.
+- Device tokens are stored in `devices` keyed by `(user_id, token_id)`; on the
+  free tier no remote push provider is configured, and notifications are
+  streamed from the `notifications` table via Supabase Realtime.
+- `delete_my_account` removes the user's rows/files and writes an audit entry;
+  deleting `auth.users` itself requires the service role and is documented as
+  a dashboard action.
 - Booking-related models and routes remain placeholders for Phase 3;
-  `booking_requests` rules stay deny-all.
+  `booking_requests` has RLS enabled with no policies (deny-all).
 
 ## 11. Testing strategy
 
@@ -171,12 +185,13 @@ The `intl` package is used for currency, date and number formatting.
 | --- | --- |
 | Validators | `test/core/validators_test.dart` |
 | Listing draft validator | `test/core/property_validator_test.dart` |
-| Cloud Functions error mapping | `test/core/error_mapper_test.dart` |
-| Firebase placeholder validation | `test/core/firebase_bootstrap_test.dart` |
+| Supabase error mapping | `test/core/error_mapper_test.dart` |
+| Supabase placeholder validation | `test/core/supabase_bootstrap_test.dart` |
 | Route guard | `test/core/route_guard_test.dart` |
 | Model parsing / search criteria | `test/data/property_test.dart` |
 | App smoke + onboarding flow | `test/widget_test.dart` |
-| Firestore + Storage rules (emulator) | `functions/test/rules.test.mjs` |
 
 Widget tests inject `AppDependencies.production` with a forced not-configured
-bootstrap, so they exercise the real app shell without network calls.
+bootstrap, so they exercise the real app shell without network calls. RLS,
+storage policies and RPCs are verified against a live Supabase project using
+the checklist in `docs/SUPABASE_SETUP.md`.

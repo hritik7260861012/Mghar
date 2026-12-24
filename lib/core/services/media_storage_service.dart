@@ -1,14 +1,14 @@
 import 'dart:typed_data';
 
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_config.dart';
 import '../constants/storage_paths.dart';
 import '../errors/app_exception.dart';
 import '../errors/error_mapper.dart';
 
-/// Client-side media validation. Storage rules independently enforce size and
-/// content type; this layer just gives fast, localized feedback.
+/// Client-side media validation. Storage bucket rules independently enforce
+/// size and content type; this layer just gives fast, localized feedback.
 class MediaValidator {
   const MediaValidator._();
 
@@ -78,10 +78,10 @@ abstract interface class MediaStorageService {
   Future<void> deleteAtPath(String path);
 }
 
-class FirebaseMediaStorageService implements MediaStorageService {
-  FirebaseMediaStorageService(this._storage);
+class SupabaseMediaStorageService implements MediaStorageService {
+  SupabaseMediaStorageService(this._client);
 
-  final FirebaseStorage _storage;
+  final SupabaseClient _client;
 
   @override
   Future<String> uploadProfileImage({
@@ -96,12 +96,13 @@ class FirebaseMediaStorageService implements MediaStorageService {
     if (validation != null) throw validation;
     try {
       final path = StoragePaths.profileImage(uid, _fileNameFor(mimeType));
-      final reference = _storage.ref(path);
-      final task = await reference.putData(
+      final bucket = _client.storage.from(StoragePaths.profileImagesBucket);
+      await bucket.uploadBinary(
+        path,
         bytes,
-        SettableMetadata(contentType: mimeType),
+        fileOptions: FileOptions(contentType: mimeType, upsert: true),
       );
-      return await task.ref.getDownloadURL();
+      return bucket.getPublicUrl(path);
     } catch (error) {
       throw ErrorMapper.map(error);
     }
@@ -123,12 +124,16 @@ class FirebaseMediaStorageService implements MediaStorageService {
         uid,
         _fileNameFor(mimeType),
       );
-      final reference = _storage.ref(path);
-      final task = await reference.putData(
-        bytes,
-        SettableMetadata(contentType: mimeType),
-      );
-      return task.ref.fullPath;
+      await _client.storage
+          .from(StoragePaths.verificationDocumentsBucket)
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(contentType: mimeType, upsert: true),
+          );
+      // Private bucket: callers store the object path and request a signed URL
+      // when the document needs to be viewed.
+      return path;
     } catch (error) {
       throw ErrorMapper.map(error);
     }
@@ -150,12 +155,13 @@ class FirebaseMediaStorageService implements MediaStorageService {
         propertyId,
         _fileNameFor(mimeType),
       );
-      final reference = _storage.ref(path);
-      final task = await reference.putData(
+      final bucket = _client.storage.from(StoragePaths.propertyImagesBucket);
+      await bucket.uploadBinary(
+        path,
         bytes,
-        SettableMetadata(contentType: mimeType),
+        fileOptions: FileOptions(contentType: mimeType, upsert: true),
       );
-      return await task.ref.getDownloadURL();
+      return bucket.getPublicUrl(path);
     } catch (error) {
       throw ErrorMapper.map(error);
     }
@@ -163,11 +169,17 @@ class FirebaseMediaStorageService implements MediaStorageService {
 
   @override
   Future<String> getDownloadUrl(String path) async {
-    if (path.trim().isEmpty) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) {
       throw const AppException(AppErrorCode.documentNotFound);
     }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
     try {
-      return await _storage.ref(path).getDownloadURL();
+      return await _client.storage
+          .from(StoragePaths.verificationDocumentsBucket)
+          .createSignedUrl(trimmed, 3600);
     } catch (error) {
       throw ErrorMapper.map(error);
     }
@@ -175,14 +187,37 @@ class FirebaseMediaStorageService implements MediaStorageService {
 
   @override
   Future<void> deleteAtPath(String path) async {
-    if (path.trim().isEmpty) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) {
       throw const AppException(AppErrorCode.storageDeleteFailed);
     }
     try {
-      await _storage.ref(path).delete();
+      final target = _resolveBucketAndPath(trimmed);
+      await _client.storage.from(target.bucket).remove(<String>[target.path]);
     } catch (error) {
       throw ErrorMapper.map(error);
     }
+  }
+
+  _StorageTarget _resolveBucketAndPath(String raw) {
+    final uri = Uri.tryParse(raw);
+    if (uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.pathSegments.isNotEmpty) {
+      final marker = uri.pathSegments.indexOf('public');
+      if (marker >= 0 && marker + 2 < uri.pathSegments.length) {
+        final bucket = uri.pathSegments[marker + 1];
+        final objectPath = uri.pathSegments.sublist(marker + 2).join('/');
+        return _StorageTarget(bucket, objectPath);
+      }
+    }
+    if (raw.contains('/images/')) {
+      return _StorageTarget(StoragePaths.propertyImagesBucket, raw);
+    }
+    if (raw.contains('/profile/')) {
+      return _StorageTarget(StoragePaths.profileImagesBucket, raw);
+    }
+    return _StorageTarget(StoragePaths.verificationDocumentsBucket, raw);
   }
 
   String _fileNameFor(String mimeType) {
@@ -195,6 +230,13 @@ class FirebaseMediaStorageService implements MediaStorageService {
     final stamp = DateTime.now().microsecondsSinceEpoch;
     return 'mgarh_$stamp.$extension';
   }
+}
+
+class _StorageTarget {
+  const _StorageTarget(this.bucket, this.path);
+
+  final String bucket;
+  final String path;
 }
 
 class UnavailableMediaStorageService implements MediaStorageService {

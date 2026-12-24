@@ -132,18 +132,18 @@ class AppLocalizationsHi extends AppLocalizations {
       'आप जो पेज ढूंढ रहे हैं वह मौजूद नहीं है या हट गया है।';
 
   @override
-  String get firebaseNotConfiguredTitle => 'Firebase सेटअप ज़रूरी है';
+  String get firebaseNotConfiguredTitle => 'Supabase सेटअप ज़रूरी है';
   @override
   String get firebaseNotConfiguredBody =>
-      'MGARH अभी Firebase प्रोजेक्ट से जुड़ा नहीं है। असली प्रोजेक्ट क्रेडेंशियल जुड़ने तक लॉगिन, प्रोफ़ाइल और प्रॉपर्टी डेटा बंद रहेंगे।';
+      'MGARH अभी Supabase प्रोजेक्ट से जुड़ा नहीं है। असली प्रोजेक्ट क्रेडेंशियल जुड़ने तक लॉगिन, प्रोफ़ाइल और प्रॉपर्टी डेटा बंद रहेंगे।';
   @override
   String get firebaseNotConfiguredHint =>
-      'lib/firebase_options.dart को FlutterFire से बनी फ़ाइल से बदलें और Android google-services.json जोड़ें। docs/FIREBASE_SETUP.md देखें।';
+      'MGARH_SUPABASE_URL और MGARH_SUPABASE_ANON_KEY को --dart-define से जोड़ें, supabase/migrations/0001_init.sql चलाएं और docs/SUPABASE_SETUP.md देखें।';
   @override
   String get firebaseAuthDisabledBanner =>
-      'Firebase कॉन्फ़िगर नहीं है। लॉगिन और डेटा सुविधाएं बंद हैं।';
+      'Supabase कॉन्फ़िगर नहीं है। लॉगिन और डेटा सुविधाएं बंद हैं।';
   @override
-  String get firebaseInitFailedTitle => 'Firebase शुरू नहीं हो सका';
+  String get firebaseInitFailedTitle => 'Supabase शुरू नहीं हो सका';
 
   @override
   String get fieldRequired => 'यह फ़ील्ड ज़रूरी है';
@@ -725,7 +725,7 @@ class AppLocalizationsHi extends AppLocalizations {
       'हम कौन सी जानकारी लेते हैं: नाम, ईमेल, मोबाइल नंबर, पसंदीदा भाषा और खाता प्रकार जैसी खाता जानकारी; आपकी अपलोड की गई प्रोफ़ाइल फ़ोटो; ओनर द्वारा दी गई प्रॉपर्टी जानकारी; और आपके सहायता अनुरोध।\n\n'
       'जानकारी का उपयोग: आपको प्रमाणित करने, आपका डैशबोर्ड चलाने, स्वीकृत लिस्टिंग दिखाने, सहायता अनुरोधों का जवाब देने, दुरुपयोग रोकने और लागू भारतीय कानून का पालन करने के लिए। MGARH किराया, सुरक्षा जमा या बुकिंग भुगतान नहीं लेता।\n\n'
       'क्या सार्वजनिक है: केवल प्रदर्शन के लिए स्वीकृत सार्वजनिक प्रोफ़ाइल फ़ील्ड, जैसे प्रदर्शित नाम और खाता प्रकार, तथा स्वीकृत प्रॉपर्टी जानकारी। निजी संपर्क विवरण डिफ़ॉल्ट रूप से प्रकाशित नहीं होते।\n\n'
-      'सुरक्षा: Firestore सुरक्षा नियम निजी रिकॉर्ड तक पहुंच केवल उनके मालिक और विश्वसनीय एडमिन तक सीमित करते हैं। सत्यापन दस्तावेज़ निजी रूप से संग्रहीत होते हैं।\n\n'
+      'सुरक्षा: Supabase Row Level Security नीतियां निजी रिकॉर्ड तक पहुंच केवल उनके मालिक और विश्वसनीय एडमिन तक सीमित करती हैं। सत्यापन दस्तावेज़ निजी रूप से संग्रहीत होते हैं।\n\n'
       'आपके विकल्प: कानूनी रिकॉर्ड-कीपिंग दायित्वों के अधीन, आप सहायता के माध्यम से सुधार या खाता हटाने का अनुरोध कर सकते हैं।\n\n'
       'लॉन्च से पहले इस प्लेसहोल्डर की समीक्षा और स्वीकृति आवश्यक है।';
 
@@ -767,7 +767,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get adminMetricOpenReports => 'खुली रिपोर्ट';
   @override
   String get adminMetricsUnavailable =>
-      'लाइव मेट्रिक्स के लिए कॉन्फ़िगर किया Firebase प्रोजेक्ट और एडमिन क्लेम ज़रूरी है।';
+      'लाइव मेट्रिक्स के लिए कॉन्फ़िगर किया Supabase प्रोजेक्ट और एडमिन रोल ज़रूरी है।';
   @override
   String get adminUsersTitle => 'यूज़र प्रबंधन';
   @override
@@ -801,7 +801,7 @@ class AppLocalizationsHi extends AppLocalizations {
       'वैश्विक सेटिंग्स केवल विश्वसनीय एडमिन तक सीमित हैं और फ़ेज़ 1 में क्लाइंट से संपादन योग्य नहीं हैं।';
   @override
   String get adminProtectedNotice =>
-      'संरक्षित क्षेत्र। पहुंच के लिए Firebase कस्टम क्लेम admin ज़रूरी है।';
+      'संरक्षित क्षेत्र। पहुंच के लिए आपकी प्रोफ़ाइल पर एडमिन रोल ज़रूरी है।';
   @override
   String get adminAccessDeniedTitle => 'एडमिन पहुंच ज़रूरी';
   @override
@@ -809,7 +809,7 @@ class AppLocalizationsHi extends AppLocalizations {
       'इस पैनल के लिए आपके खाते को एडमिन अनुमति नहीं है।';
   @override
   String get adminClaimMissingBody =>
-      'एडमिन अनुमति केवल विश्वसनीय बैकएंड टूलिंग द्वारा Firebase कस्टम क्लेम से दी जाती है। ऐप से इसका अनुरोध नहीं किया जा सकता।';
+      'एडमिन अनुमति केवल विश्वसनीय बैकएंड टूलिंग द्वारा प्रोफ़ाइल रोल सेट करके दी जाती है। ऐप से इसका अनुरोध नहीं किया जा सकता।';
   @override
   String get adminReadOnlyNotice =>
       'फ़ेज़ 1 नेविगेशन आधार देता है। मॉडरेशन कार्रवाइयां बाद के फ़ेज़ में सर्वर-साइड ऑडिट लॉगिंग के साथ लागू होंगी।';
@@ -869,7 +869,7 @@ class AppLocalizationsHi extends AppLocalizations {
       'दिशा-निर्देश MGARH के बाहर Google Maps में खुलेंगे।';
   @override
   String get secureOwnershipNotice =>
-      'पहुंच केवल इंटरफ़ेस से नहीं, Firestore सुरक्षा नियमों से लागू होती है।';
+      'पहुंच केवल इंटरफ़ेस से नहीं, Supabase Row Level Security नीतियों से लागू होती है।';
   @override
   String get profileIncompleteTitle => 'अपनी प्रोफ़ाइल पूरी करें';
   @override
@@ -1039,7 +1039,7 @@ class AppLocalizationsHi extends AppLocalizations {
   // Phase 2: admin moderation -----------------------------------------------
   @override
   String get adminModerationNotice =>
-      'मॉडरेशन कार्रवाइयां विश्वसनीय Cloud Functions से चलती हैं, दर सीमित हैं और ऑडिट लॉग में दर्ज होती हैं।';
+      'मॉडरेशन कार्रवाइयां विश्वसनीय SQL RPCs से चलती हैं, दर सीमित हैं और ऑडिट लॉग में दर्ज होती हैं।';
   @override
   String get adminApprove => 'स्वीकृत करें';
   @override

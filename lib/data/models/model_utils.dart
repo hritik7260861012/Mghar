@@ -1,6 +1,6 @@
 import '../../core/localization/app_localizations.dart';
 
-/// Parses Firestore timestamps without leaking Firestore types into models.
+/// Parses timestamp values returned by Postgres/Supabase into `DateTime`.
 DateTime? parseFirestoreDate(Object? value) {
   if (value == null) return null;
   if (value is DateTime) return value;
@@ -13,7 +13,7 @@ DateTime? parseFirestoreDate(Object? value) {
     final converted = dynamicValue.toDate();
     if (converted is DateTime) return converted;
   } catch (_) {
-    // Not a Firestore Timestamp; fall through.
+    // Not a timestamp-like object; fall through.
   }
   return null;
 }

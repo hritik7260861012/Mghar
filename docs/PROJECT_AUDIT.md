@@ -1,5 +1,9 @@
 # MGARH — Project Audit (Phase 1)
 
+> Historical audit from the pre-Supabase implementation. Firebase references
+> below describe the state at that time; see
+> [SUPABASE_SETUP.md](SUPABASE_SETUP.md) for the current backend.
+
 Date: 10 December 2026
 Auditor: implementation agent
 Scope: pre-implementation audit, constraints, decisions and delivered inventory

@@ -120,7 +120,7 @@ abstract class AppLocalizations {
   String get notFoundTitle;
   String get notFoundBody;
 
-  // Firebase configuration ---------------------------------------------------
+  // Supabase configuration ---------------------------------------------------
   String get firebaseNotConfiguredTitle;
   String get firebaseNotConfiguredBody;
   String get firebaseNotConfiguredHint;

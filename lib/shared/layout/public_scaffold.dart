@@ -82,7 +82,7 @@ class PublicScaffold extends StatelessWidget {
           children: <Widget>[
             if (showHeader && !useCompactHeader)
               _DesktopHeader(path: currentPath),
-            const FirebaseConfigBanner(),
+            const SupabaseConfigBanner(),
             Expanded(
               child: scrollable
                   ? SingleChildScrollView(
@@ -459,10 +459,10 @@ class _FooterLink {
   final String path;
 }
 
-/// Visible, localized reminder that Firebase credentials are placeholders.
+/// Visible, localized reminder that Supabase credentials are placeholders.
 /// It never blocks browsing; it only explains why sign-in is unavailable.
-class FirebaseConfigBanner extends StatelessWidget {
-  const FirebaseConfigBanner({super.key});
+class SupabaseConfigBanner extends StatelessWidget {
+  const SupabaseConfigBanner({super.key});
 
   @override
   Widget build(BuildContext context) {

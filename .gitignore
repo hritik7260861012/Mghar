@@ -47,10 +47,7 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Firebase / local configuration
-.firebaserc
+# Local configuration / secrets
 .env
-functions/.env
-functions/node_modules/
-functions/lib/
-android/app/google-services.json
+.env.*
+!.env.example

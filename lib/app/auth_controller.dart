@@ -11,7 +11,7 @@ import '../data/models/user_role.dart';
 import '../data/repositories/auth_repository.dart';
 
 /// Global authentication state: session restoration, sign-in/out and phone
-/// verification orchestration. Screens never talk to Firebase directly.
+/// verification orchestration. Screens never talk to Supabase directly.
 class AuthController extends ChangeNotifier {
   AuthController(this._repository);
 

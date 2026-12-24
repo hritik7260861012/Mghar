@@ -1,7 +1,7 @@
 /// Machine-readable error surface shared by every repository and screen.
 ///
 /// User-facing text is produced from [code] through localization, never from
-/// raw Firebase messages, so no internal detail is leaked to end users.
+/// raw platform/Supabase messages, so no internal detail is leaked to end users.
 enum AppErrorCode {
   unknown,
   invalidInput,

@@ -1,5 +1,9 @@
 # MGARH — Phase 1 Report
 
+> Historical report from the pre-Supabase implementation. Firebase references
+> below describe the state at that time; see
+> [SUPABASE_SETUP.md](SUPABASE_SETUP.md) for the current backend.
+
 Date: 10 December 2026
 Report type: evidence-based Phase 1 completion report
 

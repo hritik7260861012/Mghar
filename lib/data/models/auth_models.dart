@@ -4,7 +4,7 @@ import 'user_role.dart';
 /// Validated input for self-service registration.
 ///
 /// [role] can only be renter or owner: the repository rejects anything else and
-/// Firestore rules independently forbid creating an admin profile.
+/// the `create_my_profile` RPC independently forbids creating an admin profile.
 class RegistrationRequest {
   const RegistrationRequest({
     required this.fullName,

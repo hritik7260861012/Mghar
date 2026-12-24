@@ -13,8 +13,8 @@ abstract interface class NotificationRepository {
   Future<void> markAllRead(String uid);
 }
 
-class FirebaseNotificationRepository implements NotificationRepository {
-  FirebaseNotificationRepository(this._dataSource);
+class SupabaseNotificationRepository implements NotificationRepository {
+  SupabaseNotificationRepository(this._dataSource);
 
   final NotificationDataSource _dataSource;
 
@@ -73,8 +73,8 @@ abstract interface class SupportRepository {
   });
 }
 
-class FirebaseSupportRepository implements SupportRepository {
-  FirebaseSupportRepository(this._dataSource);
+class SupabaseSupportRepository implements SupportRepository {
+  SupabaseSupportRepository(this._dataSource);
 
   final SupportDataSource _dataSource;
 
@@ -188,8 +188,8 @@ class UserSummary {
   final String email;
 }
 
-class FirebaseAdminRepository implements AdminRepository {
-  FirebaseAdminRepository(this._dataSource, this._users, this._callables);
+class SupabaseAdminRepository implements AdminRepository {
+  SupabaseAdminRepository(this._dataSource, this._users, this._callables);
 
   final AdminDataSource _dataSource;
   final UserRepository _users;

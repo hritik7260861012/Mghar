@@ -3,9 +3,9 @@ import 'user_role.dart';
 
 /// The trusted representation of a signed-in account.
 ///
-/// [effectiveRole] is derived from the Firebase custom claim, not only from the
-/// Firestore document, so editing the profile document cannot grant admin
-/// access. A document claiming `admin` without the claim is downgraded to
+/// [effectiveRole] is derived from the protected `profiles.role` value read
+/// during session loading, so client-side profile payload tampering cannot
+/// grant admin access. An account whose admin check fails is downgraded to
 /// renter and the admin panel remains inaccessible.
 class AuthSession {
   const AuthSession({required this.user, required this.hasAdminClaim});

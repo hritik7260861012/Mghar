@@ -1,10 +1,10 @@
 import 'model_utils.dart';
 import 'user_role.dart';
 
-/// Publicly readable profile at `public_profiles/{uid}`.
+/// Publicly readable profile stored in `public.public_profiles`.
 ///
 /// Only fields intentionally approved for display live here. Email, phone and
-/// other private identifiers must never be written to this document.
+/// other private identifiers must never be written to this row.
 class PublicProfile {
   const PublicProfile({
     required this.uid,

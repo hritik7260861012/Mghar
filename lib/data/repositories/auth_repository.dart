@@ -11,7 +11,7 @@ import '../models/public_profile.dart';
 import '../models/user_role.dart';
 
 /// Authentication boundary used by the app. Widget tests inject a fake
-/// implementation, while production always talks to Firebase.
+/// implementation, while production always talks to Supabase.
 abstract interface class AuthRepository {
   bool get isAvailable;
 
@@ -38,8 +38,8 @@ abstract interface class AuthRepository {
   });
 }
 
-class FirebaseAuthRepository implements AuthRepository {
-  FirebaseAuthRepository(this._auth, this._users, this._callables);
+class SupabaseAuthRepository implements AuthRepository {
+  SupabaseAuthRepository(this._auth, this._users, this._callables);
 
   final AuthDataSource _auth;
   final UserDataSource _users;
@@ -48,6 +48,14 @@ class FirebaseAuthRepository implements AuthRepository {
   @override
   bool get isAvailable => true;
 
+  /// True while [register] is creating the auth user and its profile rows.
+  ///
+  /// `signUp` emits a signed-in auth state event before the profile RPC has run.
+  /// Loading that event would find no `profiles` row, sign the new user out and
+  /// abort registration. Events are skipped during this short window; the
+  /// successful registration is adopted by the controller directly.
+  bool _isRegistering = false;
+
   @override
   Stream<AuthSession?> authStateChanges() async* {
     await for (final uid in _auth.authUidChanges()) {
@@ -55,6 +63,7 @@ class FirebaseAuthRepository implements AuthRepository {
         yield null;
         continue;
       }
+      if (_isRegistering) continue;
       yield await _loadSession(uid);
     }
   }
@@ -103,6 +112,7 @@ class FirebaseAuthRepository implements AuthRepository {
         debugMessage: validationError.name,
       );
     }
+    _isRegistering = true;
     try {
       final snapshot = await _auth.createAccountWithEmail(
         email: request.email,
@@ -154,6 +164,8 @@ class FirebaseAuthRepository implements AuthRepository {
       return AuthSession(user: user, hasAdminClaim: false);
     } catch (error) {
       throw ErrorMapper.map(error);
+    } finally {
+      _isRegistering = false;
     }
   }
 
@@ -182,8 +194,8 @@ class FirebaseAuthRepository implements AuthRepository {
   Future<void> deleteAccount() async {
     try {
       await _callables.call('deleteMyAccount', <String, dynamic>{});
-      // The server already removed the Firebase Auth user; clear the local
-      // session so the router returns to the public home.
+      // The RPC removed all profile data; clear the local session so the router
+      // returns to the public home.
       try {
         await _auth.signOut();
       } catch (_) {
@@ -289,11 +301,11 @@ class FirebaseAuthRepository implements AuthRepository {
     final snapshot = await _auth.currentUserSnapshot();
     final map = await _users.getUser(uid);
     if (map == null) {
-      // A Firebase Auth user without an MGARH profile is not a valid session.
+      // An auth user without an MGARH profile is not a valid session.
       await _auth.signOut();
       throw const AppException(
         AppErrorCode.authProfileMissing,
-        debugMessage: 'No users/{uid} document for authenticated account',
+        debugMessage: 'No profiles row for authenticated account',
       );
     }
     final stored = AppUser.fromMap(uid, map);
@@ -329,14 +341,14 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 }
 
-/// Used when Firebase credentials have not been supplied. It deliberately
+/// Used when Supabase credentials have not been supplied. It deliberately
 /// fails closed: no demo authentication or fake session is ever produced.
 class UnavailableAuthRepository implements AuthRepository {
   const UnavailableAuthRepository();
 
   AppException get _error => const AppException(
     AppErrorCode.authNotConfigured,
-    debugMessage: 'Firebase options are placeholders or missing',
+    debugMessage: 'Supabase URL/anon key are missing or placeholders',
   );
 
   @override
