@@ -489,13 +489,30 @@ class SupabaseConfigBanner extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
-            child: Text(
-              failed
-                  ? l10n.firebaseInitFailedTitle
-                  : l10n.firebaseAuthDisabledBanner,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  failed
+                      ? l10n.firebaseInitFailedTitle
+                      : l10n.firebaseAuthDisabledBanner,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+                if (failed &&
+                    bootstrap.debugMessage != null &&
+                    bootstrap.debugMessage!.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 2),
+                  Text(
+                    bootstrap.debugMessage!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ],

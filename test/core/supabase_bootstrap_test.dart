@@ -107,6 +107,40 @@ void main() {
         isNotNull,
       );
     });
+
+    test('rejects documentation placeholders and secret keys', () {
+      expect(
+        SupabaseConfigValidator.placeholderReason(
+          url: 'https://YOUR_PROJECT_REF.supabase.co',
+          anonKey: _validJwtKey,
+        ),
+        isNotNull,
+      );
+      expect(
+        SupabaseConfigValidator.placeholderReason(
+          url: _validUrl,
+          anonKey: 'sb_publishable_YOUR_SUPABASE_PUBLISHABLE_KEY',
+        ),
+        isNotNull,
+      );
+      expect(
+        SupabaseConfigValidator.placeholderReason(
+          url: _validUrl,
+          anonKey: 'sb_secret_abcdef123456',
+        ),
+        isNotNull,
+      );
+    });
+
+    test('trims surrounding whitespace from valid values', () {
+      expect(
+        SupabaseConfigValidator.placeholderReason(
+          url: '  $_validUrl  ',
+          anonKey: '  $_validJwtKey  ',
+        ),
+        isNull,
+      );
+    });
   });
 
   test('not-configured bootstrap result never reports ready', () {

@@ -39,8 +39,18 @@ pages keep working.
    creation RPC cannot run and the app shows a localized "verify your email"
    error. Keep it disabled for the current client flow.
 3. Under **Authentication > URL Configuration**, set the Site URL and add your
-   web origin (for example `http://localhost:xxxx` for local testing) so
-   password-reset links return to the app.
+   web origin plus the password-reset URLs to **Redirect URLs**:
+   - Local web: `http://localhost:8765/#/reset-password` (use the port you serve
+     the web build from; the `#` keeps Flutter's hash router working without
+     server rewrites)
+   - Production web: `https://YOUR_DOMAIN/#/reset-password`
+   - Android app: `mgarh://auth/reset-password`
+
+   The app sends these as `redirectTo` when requesting a password reset. On web
+   the link opens the "Set a new password" screen; on Android it returns to the
+   app through the `mgarh` URL scheme and the same screen. Open the reset link in
+   the same browser/app where it was requested because the PKCE verifier is
+   stored locally.
 4. Phone OTP is intentionally unavailable on the free tier. Email + password is
    the supported sign-in method; phone-linking screens show a clear error.
 
@@ -68,26 +78,104 @@ run it once. It creates:
 
 If you use the Supabase CLI instead, run `supabase db push` from the repo root.
 
+The migration is safe to re-run and never drops tables or existing rows
+(`create table if not exists`, `create or replace function`,
+`drop policy/trigger if exists` before recreating, bucket upsert). Do not reset
+the project or delete data to "fix" setup issues. After applying it, run the
+read-only [`supabase/verify_setup.sql`](../supabase/verify_setup.sql) in the SQL
+editor to confirm all tables, RLS policies, RPCs, Storage buckets and Realtime
+publication entries exist.
+
 ## 4. Configure and run the app
+
+> **Important:** Flutter reads `MGARH_SUPABASE_URL` and
+> `MGARH_SUPABASE_ANON_KEY` at compile time via `String.fromEnvironment`.
+> Running `flutter run` or `flutter build` **without** `--dart-define` compiles
+> with empty values, so the app fails closed with
+> "Supabase is not configured. Sign-in and data features are disabled." This is
+> the most common cause of the warning — not an invalid Supabase project.
+
+### Recommended: `.env` + helper scripts (nothing silently lost)
+
+Copy `.env.example` to `.env` (gitignored) and fill in the real values:
+
+```
+MGARH_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+MGARH_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+```
+
+Then use the helper scripts, which validate `.env` (reject empty/placeholder
+values and secret keys) and pass every value as `--dart-define`:
 
 ```powershell
 flutter pub get
-flutter run -d chrome `
-  --dart-define=MGARH_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co `
-  --dart-define=MGARH_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY
+.\tool\run_app.ps1 -Device chrome
+.\tool\run_app.ps1 -Device android
+.\tool\build_app.ps1 -Target web -Mode release
+.\tool\build_app.ps1 -Target apk -Mode debug
+.\tool\build_app.ps1 -Target apk -Mode release
+.\tool\verify_supabase.ps1   # read-only connectivity check
 ```
 
-Or for Android:
+Process environment variables (`MGARH_SUPABASE_URL`, ...) override `.env`
+values. If PowerShell blocks scripts, use
+`powershell -ExecutionPolicy Bypass -File tool\run_app.ps1 -Device chrome`.
+When launching from Android Studio or VS Code instead of the helper scripts,
+add `--dart-define-from-file=.env` to the run configuration's additional
+arguments (the helper scripts remain the recommended path because they also
+validate and reject secret keys/placeholders).
+
+### Manual commands
+
+Web debug:
+
+```powershell
+flutter run -d chrome `
+  --dart-define=MGARH_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co `
+  --dart-define=MGARH_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+```
+
+Android debug:
 
 ```powershell
 flutter run -d android `
   --dart-define=MGARH_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co `
-  --dart-define=MGARH_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY
+  --dart-define=MGARH_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
 ```
 
+Android debug/release APK and web release builds must repeat the same defines
+(otherwise the built artifact has no config):
+
+```powershell
+flutter build apk --debug `
+  --dart-define=MGARH_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co `
+  --dart-define=MGARH_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+
+flutter build apk --release `
+  --dart-define=MGARH_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co `
+  --dart-define=MGARH_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+
+flutter build web --release `
+  --dart-define=MGARH_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co `
+  --dart-define=MGARH_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+```
+
+You can also pass a file with `--dart-define-from-file=.env`.
+
 The validator accepts `https://*.supabase.co` URLs and either an
-`sb_publishable_...` key or a JWT-shaped anon key. Empty/placeholder values
-fail closed with `SupabaseAvailability.notConfigured`.
+`sb_publishable_...` key or a JWT-shaped anon key. Empty, placeholder
+(`REPLACE`, `YOUR_PROJECT`, `<...>`) values, secret keys (`sb_secret_` /
+`service_role`) and malformed values fail closed with
+`SupabaseAvailability.notConfigured`. Startup logs a sanitized
+`[MGARH] Supabase not configured: <reason>` line (never the key) and success as
+`[MGARH] Supabase initialized (host: ...)`. Initialization is idempotent and
+runs once before `AppDependencies` and auth controllers are created.
+
+On Windows Android builds, set `JAVA_HOME` first if needed:
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
+```
 
 ## 5. Bootstrap the first administrator
 
@@ -157,8 +245,16 @@ working as in-app only.
 ## 9. Verification checklist
 
 - [ ] `flutter analyze` and `flutter test` pass locally.
+- [ ] `.env` has the real URL and public anon/publishable key (not service_role).
 - [ ] Migration `0001_init.sql` ran without errors.
+- [ ] `supabase/verify_setup.sql` shows all tables/RLS/RPCs/buckets/Realtime entries.
+- [ ] `.\tool\verify_supabase.ps1` shows Auth health and properties REST as `[OK]`.
 - [ ] Email provider enabled; "Confirm email" matches your desired flow.
+- [ ] Redirect URLs include `http://localhost:8765/#/reset-password`,
+      your production `/#/reset-password` URL and
+      `mgarh://auth/reset-password`.
+- [ ] Forgot-password email opens the "Set a new password" screen and updates
+      the password.
 - [ ] App starts with `--dart-define` credentials and no setup banner.
 - [ ] Register a renter and an owner; confirm rows appear in `profiles` and
       `public_profiles`.
@@ -173,8 +269,13 @@ working as in-app only.
 
 | Symptom | Likely cause / fix |
 | --- | --- |
-| Banner says "Supabase is not configured" | Missing/invalid `MGARH_SUPABASE_URL` or `MGARH_SUPABASE_ANON_KEY` defines |
+| Banner says "Supabase is not configured" | App was launched/built without `--dart-define` flags or `.env` is empty. Run via `tool\run_app.ps1` / `tool\build_app.ps1` or pass both defines; check console for the sanitized `[MGARH] Supabase not configured: ...` reason. Built APK/web artifact must be rebuilt with defines too. |
+| Banner says "Supabase could not start" | URL/key format passed validation but `Supabase.initialize` threw (network/project paused/bad URL). Check the sanitized console error, confirm the project is active in the Supabase dashboard. |
+| `.env` values not picked up | `.env` must be in the repo root, `KEY=VALUE` format, no spaces around `=` issues; environment variables override `.env`. |
 | Sign-up returns "verify your email" error | "Confirm email" is enabled; disable it in Auth > Providers > Email |
+| Password-reset email link shows "redirect URL not allowed" or opens the home page | Add the exact `/#/reset-password` URL (and `mgarh://auth/reset-password` for Android) to Auth > URL Configuration > Redirect URLs, then request a new link |
+| Password-reset link says "Code verifier could not be found" | Open the link in the same browser/app where it was requested, or request a fresh link there |
+| Reset screen says the link is invalid or expired | The link was already used or expired; request a new reset link from Forgot password |
 | RPC returns permission denied | User role is not owner/admin, account is not active, or migration grants were not applied |
 | Storage upload denied | File type/size outside bucket policy or path does not follow the bucket layout above |
 | Realtime notifications don't update | Confirm the table was added to the `supabase_realtime` publication and RLS allows the user to select it |
