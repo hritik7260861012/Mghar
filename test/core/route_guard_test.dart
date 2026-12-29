@@ -24,6 +24,16 @@ void main() {
         AppRoutes.splash,
       );
     });
+
+    test('keeps the password recovery route alive during initialization', () {
+      expect(
+        RouteGuard.redirect(
+          location: AppRoutes.resetPassword,
+          status: AuthGateStatus.initializing,
+        ),
+        isNull,
+      );
+    });
   });
 
   group('RouteGuard.redirect while signed out', () {

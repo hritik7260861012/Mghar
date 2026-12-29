@@ -79,11 +79,26 @@ class _FakeAuthDataSource implements AuthDataSource {
     required String email,
     required String password,
   }) async {
-    throw UnimplementedError();
+    final emailKey = email.trim().toLowerCase();
+    String? uid;
+    for (final entry in profiles.entries) {
+      if ((entry.value['email'] as String?)?.toLowerCase() == emailKey) {
+        uid = entry.key;
+        break;
+      }
+    }
+    if (uid == null) throw StateError('No profile for $email');
+    _uid = uid;
+    _uidChanges.add(uid);
+    await Future<void>.delayed(Duration.zero);
+    return AuthUserSnapshot(uid: uid, email: email);
   }
 
   @override
   Future<void> sendPasswordResetEmail(String email) async {}
+
+  @override
+  Future<void> updatePassword(String newPassword) async {}
 
   @override
   Future<void> updateDisplayName(String name) async {}
@@ -224,6 +239,52 @@ void main() {
       expect(controller.lastError, isNull);
       expect(auth.signOutCalls, 0);
       expect(profiles.containsKey(_FakeAuthDataSource.newUid), isTrue);
+    },
+  );
+
+  test(
+    'sign-in resolves the stored role and sign-out clears the session',
+    () async {
+      final profiles = <String, Map<String, dynamic>>{
+        'owner-uid-1': <String, dynamic>{
+          'id': 'owner-uid-1',
+          'fullName': 'Existing Owner',
+          'email': 'owner@example.com',
+          'role': 'owner',
+          'preferredLanguage': 'en',
+          'accountStatus': 'active',
+        },
+      };
+      final auth = _FakeAuthDataSource(profiles);
+      final repository = SupabaseAuthRepository(
+        auth,
+        _FakeUserDataSource(profiles),
+        _NoopCallables(),
+      );
+      final controller = AuthController(repository);
+      addTearDown(() async {
+        controller.dispose();
+        await auth.close();
+      });
+      controller.start();
+      await Future<void>.delayed(Duration.zero);
+
+      final session = await controller.signInWithEmail(
+        email: 'owner@example.com',
+        password: 'password123',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(session.user.uid, 'owner-uid-1');
+      expect(controller.status, AuthGateStatus.signedIn);
+      expect(controller.role, UserRole.owner);
+
+      await controller.signOut();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(controller.status, AuthGateStatus.signedOut);
+      expect(controller.session, isNull);
+      expect(auth.signOutCalls, 1);
     },
   );
 }

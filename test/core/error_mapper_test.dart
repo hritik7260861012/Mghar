@@ -57,6 +57,46 @@ void main() {
         AppErrorCode.unknown,
       );
     });
+
+    test('retryable auth fetch failures become networkUnavailable', () {
+      expect(
+        ErrorMapper.map(
+          AuthRetryableFetchException(message: 'SocketException: offline'),
+        ).code,
+        AppErrorCode.networkUnavailable,
+      );
+      expect(
+        ErrorMapper.map(
+          AuthRetryableFetchException(
+            message: 'server error',
+            statusCode: '503',
+          ),
+        ).code,
+        AppErrorCode.serviceUnavailable,
+      );
+    });
+
+    test('email delivery auth failures become authEmailSendFailed', () {
+      expect(
+        ErrorMapper.map(const AuthException('Error sending recovery email'))
+            .code,
+        AppErrorCode.authEmailSendFailed,
+      );
+      expect(
+        ErrorMapper.map(
+          const AuthException('smtp failed', code: 'email_send_failed'),
+        ).code,
+        AppErrorCode.authEmailSendFailed,
+      );
+    });
+
+    test('unexpected auth failure becomes serviceUnavailable', () {
+      expect(
+        ErrorMapper.map(const AuthException('boom', code: 'unexpected_failure'))
+            .code,
+        AppErrorCode.serviceUnavailable,
+      );
+    });
   });
 
   group('ErrorMapper maps Postgrest RPC errors', () {

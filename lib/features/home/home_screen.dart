@@ -496,13 +496,15 @@ class _RoleCallToAction extends StatelessWidget {
       highlighted: true,
     );
     return isWide
-        ? Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Expanded(child: renter),
-              const SizedBox(width: AppSpacing.lg),
-              Expanded(child: owner),
-            ],
+        ? IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Expanded(child: renter),
+                const SizedBox(width: AppSpacing.lg),
+                Expanded(child: owner),
+              ],
+            ),
           )
         : Column(
             children: <Widget>[
