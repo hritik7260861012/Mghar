@@ -27,15 +27,7 @@ class ErrorMapper {
         cause: error,
       );
     }
-    final text = error.toString().toLowerCase();
-    if (text.contains('socketexception') ||
-        text.contains('failed host lookup') ||
-        text.contains('network is unreachable') ||
-        text.contains('connection refused') ||
-        text.contains('connection closed') ||
-        text.contains('clientexception') ||
-        text.contains('xmlhttprequest error') ||
-        text.contains('internet')) {
+    if (_looksLikeNetworkError(error.toString())) {
       return AppException(
         AppErrorCode.networkUnavailable,
         debugMessage: error.toString(),
@@ -49,7 +41,37 @@ class ErrorMapper {
     );
   }
 
+  static bool _looksLikeNetworkError(String message) {
+    final text = message.toLowerCase();
+    return text.contains('socketexception') ||
+        text.contains('failed host lookup') ||
+        text.contains('network is unreachable') ||
+        text.contains('connection refused') ||
+        text.contains('connection closed') ||
+        text.contains('connection reset') ||
+        text.contains('connection timed out') ||
+        text.contains('clientexception') ||
+        text.contains('xmlhttprequest error') ||
+        text.contains('internet') ||
+        text.contains('network');
+  }
+
   static AppException _auth(AuthException e) {
+    final statusCode = int.tryParse(e.statusCode ?? '');
+    // Transport failures (offline, DNS, TLS, 5xx) are wrapped in
+    // AuthRetryableFetchException. They must not be reported as an unknown
+    // error, otherwise the UI would tell users "Something went wrong" instead
+    // of offering a retry with a network/service message.
+    if (e is AuthRetryableFetchException) {
+      final serverError = statusCode != null && statusCode >= 500;
+      return AppException(
+        serverError
+            ? AppErrorCode.serviceUnavailable
+            : AppErrorCode.networkUnavailable,
+        debugMessage: 'auth retryable: ${e.message}',
+        cause: e,
+      );
+    }
     final code = switch (e.code) {
       'invalid_credentials' => AppErrorCode.authInvalidCredentials,
       'user_not_found' => AppErrorCode.authUserNotFound,
@@ -72,13 +94,48 @@ class ErrorMapper {
       'otp_disabled' => AppErrorCode.authInvalidVerificationCode,
       'phone_provider_disabled' => AppErrorCode.authOperationNotAllowed,
       'captcha_failed' => AppErrorCode.authRecaptchaFailed,
+      'email_address_not_authorized' ||
+      'email_send_failed' ||
+      'smtp_send_failed' => AppErrorCode.authEmailSendFailed,
       'session_expired' ||
       'bad_jwt' ||
       'refresh_token_not_found' ||
       'refresh_token_already_used' ||
       'no_authorization' => AppErrorCode.authSessionExpired,
+      'unexpected_failure' => AppErrorCode.serviceUnavailable,
       _ => AppErrorCode.unknown,
     };
+    if (code == AppErrorCode.unknown && _looksLikeNetworkError(e.message)) {
+      return AppException(
+        AppErrorCode.networkUnavailable,
+        debugMessage: '${e.code ?? 'auth'}: ${e.message}',
+        cause: e,
+      );
+    }
+    if (code == AppErrorCode.unknown &&
+        statusCode != null &&
+        statusCode >= 500) {
+      return AppException(
+        AppErrorCode.serviceUnavailable,
+        debugMessage: '${e.code ?? 'auth'}: ${e.message}',
+        cause: e,
+      );
+    }
+    if (code == AppErrorCode.unknown) {
+      final lower = e.message.toLowerCase();
+      final emailFailure =
+          (lower.contains('sending') || lower.contains('send')) &&
+          (lower.contains('email') ||
+              lower.contains('recovery') ||
+              lower.contains('smtp'));
+      if (emailFailure) {
+        return AppException(
+          AppErrorCode.authEmailSendFailed,
+          debugMessage: '${e.code ?? 'auth'}: ${e.message}',
+          cause: e,
+        );
+      }
+    }
     return AppException(
       code,
       debugMessage: '${e.code ?? 'auth'}: ${e.message}',

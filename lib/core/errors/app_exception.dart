@@ -36,6 +36,8 @@ enum AppErrorCode {
   authSessionExpired,
   authEmailNotVerified,
   authRecaptchaFailed,
+  authEmailSendFailed,
+  authPasswordResetFailed,
   registrationIncomplete,
 
   // Data / network

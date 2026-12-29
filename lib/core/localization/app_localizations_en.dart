@@ -216,6 +216,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Verify your email address before continuing.',
     AppErrorCode.authRecaptchaFailed =>
       'Could not verify that you are human. Refresh and try again.',
+    AppErrorCode.authEmailSendFailed => 'We could not send the email right now. Please try again in a few minutes.',
+    AppErrorCode.authPasswordResetFailed =>
+      'Could not update your password. Request a new reset link and try again.',
     AppErrorCode.registrationIncomplete => 'Your account was created but your profile could not be saved. Please contact support so setup can be completed safely.',
     AppErrorCode.networkUnavailable ||
     AppErrorCode.serviceUnavailable => noInternetBody,
@@ -466,6 +469,23 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get resetEmailSentBody =>
       'If an MGARH account exists for that email, a password reset link is on its way. Check your spam folder if it does not arrive.';
+  @override
+  String get resetPasswordTitle => 'Set a new password';
+  @override
+  String get resetPasswordSubtitle =>
+      'Choose a strong password for your MGARH account.';
+  @override
+  String get resetPasswordAction => 'Update password';
+  @override
+  String get resetPasswordSuccess =>
+      'Your password was updated. Sign in with your new password.';
+  @override
+  String get resetLinkInvalidTitle => 'Reset link is invalid or expired';
+  @override
+  String get resetLinkInvalidBody =>
+      'Open the latest password reset link from your email, or request a new one.';
+  @override
+  String get requestNewResetLink => 'Request a new link';
   @override
   String get backToLogin => 'Back to login';
 

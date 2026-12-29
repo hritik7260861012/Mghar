@@ -214,6 +214,10 @@ class AppLocalizationsHi extends AppLocalizations {
       'आगे बढ़ने से पहले अपना ईमेल सत्यापित करें।',
     AppErrorCode.authRecaptchaFailed =>
       'मानव सत्यापन नहीं हो सका। पेज रीफ़्रेश करके फिर कोशिश करें।',
+    AppErrorCode.authEmailSendFailed =>
+      'अभी ईमेल नहीं भेजा जा सका। कुछ मिनट बाद फिर कोशिश करें।',
+    AppErrorCode.authPasswordResetFailed =>
+      'पासवर्ड अपडेट नहीं हो सका। नया रीसेट लिंक मंगाकर फिर कोशिश करें।',
     AppErrorCode.registrationIncomplete => 'खाता बन गया लेकिन प्रोफ़ाइल सेव नहीं हो सकी। सुरक्षित रूप से सेटअप पूरा करने के लिए सहायता से संपर्क करें।',
     AppErrorCode.networkUnavailable ||
     AppErrorCode.serviceUnavailable => noInternetBody,
@@ -463,6 +467,23 @@ class AppLocalizationsHi extends AppLocalizations {
   @override
   String get resetEmailSentBody =>
       'अगर इस ईमेल से MGARH खाता है, तो पासवर्ड रीसेट लिंक भेजा गया है। न मिले तो स्पैम फ़ोल्डर देखें।';
+  @override
+  String get resetPasswordTitle => 'नया पासवर्ड सेट करें';
+  @override
+  String get resetPasswordSubtitle =>
+      'अपने MGARH खाते के लिए एक मजबूत पासवर्ड चुनें।';
+  @override
+  String get resetPasswordAction => 'पासवर्ड अपडेट करें';
+  @override
+  String get resetPasswordSuccess =>
+      'आपका पासवर्ड अपडेट हो गया। नए पासवर्ड से लॉगिन करें।';
+  @override
+  String get resetLinkInvalidTitle => 'रीसेट लिंक अमान्य या समाप्त हो गया है';
+  @override
+  String get resetLinkInvalidBody =>
+      'अपने ईमेल से नवीनतम पासवर्ड रीसेट लिंक खोलें, या नया लिंक मंगाएं।';
+  @override
+  String get requestNewResetLink => 'नया लिंक मंगाएं';
   @override
   String get backToLogin => 'लॉगिन पर लौटें';
 

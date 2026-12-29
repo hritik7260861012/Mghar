@@ -89,6 +89,12 @@ class AuthController extends ChangeNotifier {
   Future<void> sendPasswordResetEmail(String email) =>
       _repository.sendPasswordResetEmail(email);
 
+  /// Applies a new password for the active password-recovery session. Callers
+  /// should sign out afterwards so the user signs in again with the new
+  /// password.
+  Future<void> updatePassword(String newPassword) =>
+      _repository.updatePassword(newPassword);
+
   Future<void> sendEmailVerification() => _repository.sendEmailVerification();
 
   Future<void> updateDisplayName(String name) =>

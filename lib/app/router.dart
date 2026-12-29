@@ -11,6 +11,7 @@ import '../features/auth/link_phone_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/otp_screen.dart';
 import '../features/auth/register_screen.dart';
+import '../features/auth/reset_password_screen.dart';
 import '../features/dashboard/favorites_bookings_screens.dart';
 import '../features/dashboard/owner_dashboard_screens.dart';
 import '../features/dashboard/renter_dashboard_screen.dart';
@@ -103,6 +104,10 @@ GoRouter createRouter(AppDependencies dependencies) {
       GoRoute(
         path: AppRoutes.forgotPassword,
         builder: (context, state) => const ForgotPasswordScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.resetPassword,
+        builder: (context, state) => const ResetPasswordScreen(),
       ),
       GoRoute(
         path: AppRoutes.otp,

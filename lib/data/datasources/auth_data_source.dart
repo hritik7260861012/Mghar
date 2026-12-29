@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/errors/app_exception.dart';
@@ -53,6 +55,7 @@ abstract interface class AuthDataSource {
   });
   Future<void> signOut();
   Future<void> sendPasswordResetEmail(String email);
+  Future<void> updatePassword(String newPassword);
   Future<void> sendEmailVerification();
   Future<void> updateDisplayName(String name);
   Future<bool> hasAdminClaim({bool forceRefresh = true});
@@ -141,7 +144,39 @@ class SupabaseAuthDataSource implements AuthDataSource {
 
   @override
   Future<void> sendPasswordResetEmail(String email) =>
-      _client.auth.resetPasswordForEmail(email.trim());
+      _client.auth.resetPasswordForEmail(
+        email.trim(),
+        redirectTo: _passwordResetRedirect(),
+      );
+
+  /// Returns the client URL that completes the reset. Must be on the Supabase
+  /// Auth redirect allow-list (see docs/SUPABASE_SETUP.md).
+  String? _passwordResetRedirect() {
+    if (kIsWeb) {
+      // Flutter web uses hash routing by default (no SPA server rewrites
+      // needed), so the recovery route must live in the fragment while
+      // Supabase appends its `code` query parameter to the root URL.
+      return '${Uri.base.origin}/#/reset-password';
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      // The path segment lets GoRouter match /reset-password when Android
+      // launches the app from the recovery link.
+      return 'mgarh://auth/reset-password';
+    }
+    return null;
+  }
+
+  @override
+  Future<void> updatePassword(String newPassword) async {
+    final user = _client.auth.currentUser;
+    if (user == null) {
+      throw const AppException(
+        AppErrorCode.authSessionExpired,
+        debugMessage: 'Password reset requires an active recovery session',
+      );
+    }
+    await _client.auth.updateUser(UserAttributes(password: newPassword));
+  }
 
   @override
   Future<void> sendEmailVerification() async {

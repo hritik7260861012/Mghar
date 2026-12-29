@@ -251,6 +251,13 @@ abstract class AppLocalizations {
   String get sendResetLink;
   String get resetEmailSentTitle;
   String get resetEmailSentBody;
+  String get resetPasswordTitle;
+  String get resetPasswordSubtitle;
+  String get resetPasswordAction;
+  String get resetPasswordSuccess;
+  String get resetLinkInvalidTitle;
+  String get resetLinkInvalidBody;
+  String get requestNewResetLink;
   String get backToLogin;
 
   // Dashboard ----------------------------------------------------------------

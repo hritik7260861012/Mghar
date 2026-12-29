@@ -25,6 +25,7 @@ abstract interface class AuthRepository {
   Future<void> signOut();
   Future<void> deleteAccount();
   Future<void> sendPasswordResetEmail(String email);
+  Future<void> updatePassword(String newPassword);
   Future<void> sendEmailVerification();
   Future<void> updateDisplayName(String name);
   Future<PhoneAuthChallenge> startPhoneOtp({
@@ -214,8 +215,35 @@ class SupabaseAuthRepository implements AuthRepository {
       }
       await _auth.sendPasswordResetEmail(email);
     } catch (error) {
-      throw ErrorMapper.map(error);
+      throw _mapPasswordResetError(error, sendingEmail: true);
     }
+  }
+
+  @override
+  Future<void> updatePassword(String newPassword) async {
+    try {
+      if (Validators.password(newPassword) != null) {
+        throw const AppException(AppErrorCode.weakPassword);
+      }
+      await _auth.updatePassword(newPassword);
+    } catch (error) {
+      throw _mapPasswordResetError(error, sendingEmail: false);
+    }
+  }
+
+  AppException _mapPasswordResetError(
+    Object error, {
+    required bool sendingEmail,
+  }) {
+    final mapped = ErrorMapper.map(error);
+    if (mapped.code != AppErrorCode.unknown) return mapped;
+    return AppException(
+      sendingEmail
+          ? AppErrorCode.authEmailSendFailed
+          : AppErrorCode.authPasswordResetFailed,
+      debugMessage: mapped.debugMessage,
+      cause: mapped.cause,
+    );
   }
 
   @override
@@ -378,6 +406,9 @@ class UnavailableAuthRepository implements AuthRepository {
 
   @override
   Future<void> sendPasswordResetEmail(String email) async => throw _error;
+
+  @override
+  Future<void> updatePassword(String newPassword) async => throw _error;
 
   @override
   Future<void> sendEmailVerification() async => throw _error;

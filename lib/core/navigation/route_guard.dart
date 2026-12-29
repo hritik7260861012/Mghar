@@ -17,7 +17,11 @@ class RouteGuard {
     final path = location.split('?').first;
 
     if (status == AuthGateStatus.initializing) {
-      return path == AppRoutes.splash ? null : AppRoutes.splash;
+      // Keep the recovery route alive while SupabaseAuth exchanges the reset
+      // link for a session, otherwise the deep link would be lost.
+      return path == AppRoutes.splash || path == AppRoutes.resetPassword
+          ? null
+          : AppRoutes.splash;
     }
 
     if (status == AuthGateStatus.signedOut) {
